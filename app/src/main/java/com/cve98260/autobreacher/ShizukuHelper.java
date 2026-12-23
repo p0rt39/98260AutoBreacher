@@ -56,11 +56,13 @@ final class ShizukuHelper {
         return isBinderAlive() && hasPermission();
     }
 
-    static void requestPermission(int requestCode) {
+    static boolean requestPermission(int requestCode) {
         try {
             Shizuku.requestPermission(requestCode);
+            return true;
         } catch (Throwable t) {
             Log.w(TAG, "Shizuku permission request failed", t);
+            return false;
         }
     }
 

@@ -120,7 +120,13 @@ final class AdbLocal {
             }
             result.finished = false;
 
-            write(out, A_OPEN, 1, 0, concat(ascii("shell:" + command), (byte) 0));
+            /*
+             * Use the shell v2 service with raw stdio.  The legacy "shell:"
+             * service runs through a PTY and drops long command lines, which
+             * broke the exploit probe/launch over the local channel.
+             */
+            write(out, A_OPEN, 1, 0,
+                    concat(ascii("shell,v2,TERM=dumb,raw:" + command), (byte) 0));
 
             int remoteId = -1;
             boolean closed = false;
@@ -142,12 +148,13 @@ final class AdbLocal {
                     if (packet.data != null) {
                         data.write(packet.data);
                     }
-                    write(out, A_OKAY, remoteId, 1, null);
+                    // A_OKAY arg0 is our local stream id, arg1 the device's.
+                    write(out, A_OKAY, 1, remoteId, null);
                 } else if (packet.command == A_CLSE) {
                     closed = true;
                 }
             }
-            result.output = data.toString("UTF-8");
+            result.output = decodeShellV2(data.toByteArray());
             result.finished = closed;
             return result;
         } catch (SocketTimeoutException e) {
@@ -161,6 +168,31 @@ final class AdbLocal {
                 socket.close();
             } catch (IOException ignored) {
             }
+        }
+    }
+
+    /** Shell v2 frames: 1-byte stream id, 4-byte LE length, payload. */
+    private static String decodeShellV2(byte[] raw) {
+        ByteArrayOutputStream text = new ByteArrayOutputStream();
+        int pos = 0;
+        while (pos + 5 <= raw.length) {
+            int id = raw[pos] & 0xff;
+            int len = (raw[pos + 1] & 0xff)
+                    | ((raw[pos + 2] & 0xff) << 8)
+                    | ((raw[pos + 3] & 0xff) << 16)
+                    | ((raw[pos + 4] & 0xff) << 24);
+            if (len < 0 || pos + 5 + len > raw.length) {
+                break;
+            }
+            if (id == 1 || id == 2) {
+                text.write(raw, pos + 5, len);
+            }
+            pos += 5 + len;
+        }
+        try {
+            return text.toString("UTF-8");
+        } catch (Exception e) {
+            return text.toString();
         }
     }
 

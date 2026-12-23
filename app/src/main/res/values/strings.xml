@@ -4,68 +4,121 @@
 
     <string name="action_refresh">刷新状态</string>
     <string name="action_get_root">立即获取 Root</string>
-    <string name="action_running">正在执行…</string>
+    <string name="action_root_disabled_loaded">已获取 Root</string>
+    <string name="action_root_disabled_parked">需重启后重试</string>
+    <string name="action_running">正在获取…</string>
     <string name="action_waiting_shizuku">等待 Shizuku 授权…</string>
     <string name="action_copy_log">复制运行日志</string>
-    <string name="action_install_channel">安装自动启动通道</string>
+    <string name="action_clear_log">清空运行日志</string>
+    <string name="action_install_channel">安装 ADB 启动通道</string>
+    <string name="action_remove_channel">删除 ADB 启动通道</string>
     <string name="action_open_shizuku">打开 Shizuku 管理器</string>
+    <string name="action_open_su_manager">打开 SU 管理器</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_ok">知道了</string>
+    <string name="action_continue_anyway">仍要继续</string>
+    <string name="action_install_continue">继续</string>
+    <string name="action_remove_continue">删除</string>
+    <string name="action_retry_check">重新检测</string>
+    <string name="action_reboot_device">硬重启设备</string>
+    <string name="action_reboot_continue">继续</string>
+    <string name="action_reboot_now">立即重启</string>
+    <string name="action_auto_enable_confirm">仍要开启</string>
+    <string name="dialog_reboot_title">硬重启设备</string>
+    <string name="dialog_reboot_message">正在运行的 exploit 或后台任务会被强制中断。\n\n仅在需要清除 parked 状态时使用。</string>
+    <string name="dialog_reboot_final_title">确认硬重启</string>
+    <string name="dialog_reboot_final_message">设备将立即重启，无法取消。</string>
 
     <string name="section_connections">连接与通道</string>
     <string name="section_automation">自动化</string>
     <string name="section_device">设备与状态</string>
     <string name="section_log">运行日志</string>
 
+    <string name="nav_main">主页</string>
+    <string name="nav_log">日志</string>
+
     <string name="root_overline">ROOT 状态</string>
     <string name="root_state_checking">正在检测 Root…</string>
+    <string name="root_state_running">正在获取 Root…</string>
     <string name="root_state_loaded">KernelSU 已加载</string>
     <string name="root_state_not_loaded">尚未获取 Root</string>
-    <string name="root_desc_checking">正在检查内核模块与 root 权限…</string>
-    <string name="root_desc_loaded">临时 root 已就绪，重启后需要重新加载。</string>
-    <string name="root_desc_not_loaded">使用 Shizuku 或本机 ADB 通道加载临时 root。</string>
-
-    <string name="pill_shizuku_unknown">Shizuku 检测中…</string>
-    <string name="pill_shizuku_format">Shizuku %1$s</string>
-    <string name="pill_channel_unknown">ADB 通道检测中…</string>
-    <string name="pill_channel_installed">ADB 通道已安装</string>
-    <string name="pill_channel_not_installed">ADB 通道未安装</string>
+    <string name="root_state_blocked_parked">已锁定</string>
+    <string name="root_desc_running">请保持解锁并等待完成</string>
+    <string name="root_desc_no_transport">请先启动并授权 Shizuku</string>
+    <string name="root_desc_blocked_parked">%1$s，请重启设备</string>
+    <string name="root_verify_uid">UID</string>
+    <string name="root_verify_selinux">SELinux</string>
+    <string name="root_verify_context">上下文</string>
 
     <string name="row_shizuku_title">Shizuku</string>
     <string name="row_channel_title">本机 ADB 通道</string>
-    <string name="shizuku_detail_format">%1$s · %2$s</string>
-    <string name="manager_installed">管理器已安装</string>
-    <string name="manager_not_installed">未安装管理器</string>
-    <string name="channel_detail_installed">已安装 · 127.0.0.1:%1$d · 端口属性 %2$s</string>
-    <string name="channel_detail_not_installed">未安装 · 127.0.0.1:%1$d · 端口属性 %2$s</string>
+    <string name="row_su_title">SU 管理器</string>
+    <string name="label_manager">管理器</string>
+    <string name="label_address">地址</string>
+    <string name="label_port_property">端口属性</string>
+    <string name="label_name">名称</string>
+    <string name="state_installed">已安装</string>
+    <string name="state_not_installed">未安装</string>
+    <string name="shizuku_state_stopped">未运行</string>
+    <string name="shizuku_state_granted">已授权</string>
+    <string name="shizuku_state_unauthorized">未授权</string>
+    <string name="channel_state_ready">可用</string>
+    <string name="channel_state_unauthorized">密钥未授权</string>
+    <string name="channel_state_unreachable">不可达</string>
+    <string name="channel_state_not_installed">未安装</string>
+    <string name="channel_address_format">127.0.0.1:%1$d</string>
     <string name="port_not_set">未设置</string>
-    <string name="install_hint">需要当前已有 root；安装后即使 Shizuku 未运行，也可通过本机 ADB 手动获取 Root。</string>
 
     <string name="auto_root_title">开机自动恢复 Root</string>
-    <string name="auto_root_summary">重启后通过已安装的本机 ADB 通道自动加载临时 Root</string>
     <string name="auto_shizuku_title">获取 Root 后自动启动 Shizuku</string>
-    <string name="auto_shizuku_summary">root/KernelSU 加载成功后，用 root 拉起 Shizuku 服务</string>
-    <string name="auto_channel_missing">尚未安装自动启动通道，请先安装。</string>
+    <string name="auto_channel_missing">尚未安装 ADB 启动通道，请先完成一次 Root 并安装通道。</string>
+    <string name="dialog_auto_enable_title">开启开机自动恢复 Root</string>
+    <string name="dialog_auto_enable_message">开启后，设备每次开机都会自动运行 exploit 恢复临时 Root。该过程有极小概率触发内核 panic，导致设备无限重启（bootloop）而无法进入系统。\n\n请确认了解风险后再开启。</string>
 
     <string name="info_device_label">设备</string>
+    <string name="info_device_code_label">设备代号</string>
     <string name="info_build_label">系统版本</string>
     <string name="info_kernel_label">内核</string>
     <string name="info_root_verify_label">Root 校验</string>
     <string name="info_last_result_label">最近结果</string>
-    <string name="device_value_format">%1$s %2$s · %3$s</string>
-    <string name="value_checking">检测中…</string>
     <string name="value_not_available">—</string>
     <string name="value_none">（无）</string>
 
     <string name="guide_title">使用说明</string>
-    <string name="guide_summary">首次使用、通道与安全注意事项</string>
-    <string name="guide_body"><b>首次使用</b>\n先打开 Shizuku 管理器并启动服务（无线调试或 root），返回后点击“立即获取 Root”；App 会自动申请 Shizuku 权限。\n\n<b>本机 ADB 通道</b>\n安装自动启动通道需要当前已有 root。安装后，即使 Shizuku 未运行，也可通过本机 ADB 手动获取 Root。\n\n<b>自动启动 Shizuku</b>\n开启“获取 Root 后自动启动 Shizuku”后，root/KernelSU 加载成功时会用 root 拉起 Shizuku 服务。\n\n<b>失败保护</b>\nexploit 失败并 park 后不要重复运行或 kill 进程，直接重启设备。\n\n<b>使用范围</b>\n仅在自有设备上使用；这是临时 root，重启后需要重新加载。</string>
+    <string name="guide_body"><b>首次使用</b>\n启动 Shizuku 并授权本应用，然后点击“立即获取 Root”。\n\n<b>失败保护</b>\nexploit 失败并 park 后不要重复运行或 kill 进程，直接重启设备。\n\n<b>使用范围</b>\n仅在自有设备上使用；临时 root，重启后需重新加载。</string>
     <string name="state_expanded">已展开</string>
     <string name="state_collapsed">已收起</string>
 
     <string name="log_copied">日志已复制</string>
+    <string name="log_cleared">日志已清空</string>
     <string name="hint_permission_denied">Shizuku 权限被拒绝</string>
-    <string name="hint_no_channel">Shizuku 未运行，且未安装本机 ADB 通道</string>
+    <string name="hint_checking">正在检查环境，请稍候…</string>
+    <string name="hint_root_blocked_loaded">系统已获取 Root，重启前不能再次执行 exploit</string>
+    <string name="hint_root_blocked_parked">本次开机已尝试过 exploit，请重启后再试</string>
     <string name="hint_manager_missing">未找到 Shizuku 管理器</string>
     <string name="hint_manager_opened">已打开 Shizuku 管理器，启动服务后返回本 App</string>
-    <string name="hint_channel_installed">自动启动通道已安装</string>
-    <string name="hint_channel_failed">通道安装失败：请确认当前已有 root</string>
+    <string name="hint_channel_installed">ADB 启动通道已安装</string>
+    <string name="hint_channel_failed">通道安装失败：请确认当前已有 root 且已授予 Breacher root 权限</string>
+    <string name="hint_channel_removed">ADB 启动通道已删除</string>
+    <string name="hint_channel_remove_failed">删除 ADB 启动通道失败：请确认当前已有 root 且已授予 Breacher root 权限</string>
+    <string name="hint_su_manager_open_failed">无法打开 SU 管理器</string>
+
+    <string name="guide_shizuku_title">需要启动 Shizuku</string>
+    <string name="guide_shizuku_message">请启动 Shizuku 并授权本应用，然后返回重试。</string>
+    <string name="guide_shizuku_no_manager">未找到 Shizuku 管理器（moe.shizuku.privileged.api）。</string>
+    <string name="guide_shizuku_channel_pending">本机 ADB 通道需重启一次后生效。</string>
+
+    <string name="dialog_su_missing_title">未检测到 SU 管理器</string>
+    <string name="dialog_su_missing_message">未安装 KernelSU、BakaSU（ReSukiSU）等 SU 管理器时，exploit 最后一步会失败并可能留下 parked 进程，本次开机将无法再次尝试，严重时可能内核 panic。\n\n建议先安装受支持的 SU 管理器。</string>
+
+    <string name="dialog_install_title">安装 ADB 启动通道</string>
+    <string name="dialog_install_message">安装后重启仍可通过本机 ADB 通道获取 Root，无需 Shizuku；开机自动恢复 Root 也依赖此通道。\n\n需要 SU 管理器授予 Breacher root 权限。</string>
+    <string name="dialog_install_no_root_title">尚未获取 Root</string>
+    <string name="dialog_install_no_root_message">安装通道需要临时 root，请先获取 Root 后再试。</string>
+    <string name="dialog_remove_title">删除 ADB 启动通道</string>
+    <string name="dialog_remove_message">将移除本 App 的 ADB 公钥、端口属性、电池优化白名单、timer 副本与保存的 ADB 密钥，并关闭开机自动恢复 Root。\n\n需要 SU 管理器授予 Breacher root 权限。</string>
+    <string name="dialog_remove_no_root_message">删除通道需要临时 root，请先获取 Root 后再试。</string>
+    <string name="dialog_install_grant_title">需要为 Breacher 开启 Root</string>
+    <string name="dialog_install_grant_message">请打开 SU 管理器（%1$s），为“98260 AutoBreacher”开启 root 权限，然后返回重新检测。</string>
+    <string name="su_manager_generic">KernelSU / BakaSU</string>
 </resources>

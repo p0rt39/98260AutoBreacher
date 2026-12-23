@@ -1,5 +1,6 @@
 package com.cve98260.autobreacher;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -56,6 +57,11 @@ public final class AutoRootService extends Service {
                 finish(false, "等待用户解锁超时，本次开机自动 root 取消。");
                 return;
             }
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             if (ExploitRunner.isKsuLoaded(this)) {
                 String shizuku = ExploitRunner.maybeAutoStartShizuku(this);
                 if (!shizuku.isEmpty()) {
@@ -80,18 +86,35 @@ public final class AutoRootService extends Service {
             addLog("[auto] 开始自动 root（等待 exploit 完成）...");
             updateNotification("正在运行 CVE-2026-98260 exploit...");
 
-            ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
-                @Override
-                public void onLog(String line) {
-                    addLog(line);
-                }
+            for (int attempt = 1; attempt <= 3; attempt++) {
+                final boolean[] ok = {false};
+                final String[] result = {""};
+                ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
+                    @Override
+                    public void onLog(String line) {
+                        addLog(line);
+                    }
 
-                @Override
-                public void onDone(boolean success, String message) {
-                    AppState.setLastResult(AutoRootService.this, message);
-                    finish(success, message);
+                    @Override
+                    public void onDone(boolean success, String message) {
+                        ok[0] = success;
+                        result[0] = message;
+                    }
+                });
+                if (ok[0] || !result[0].startsWith("预检失败") || attempt == 3) {
+                    finish(ok[0], result[0]);
+                    return;
                 }
-            });
+                addLog("[auto] 预检未完成，15 秒后重试（" + (attempt + 1) + "/3）："
+                        + result[0]);
+                try {
+                    Thread.sleep(15000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    finish(false, result[0]);
+                    return;
+                }
+            }
         } catch (Throwable t) {
             Log.e(TAG, "auto root failed", t);
             finish(false, "自动 root 异常: " + t);
@@ -100,9 +123,10 @@ public final class AutoRootService extends Service {
 
     private boolean waitForUnlock() {
         UserManager um = getSystemService(UserManager.class);
+        KeyguardManager km = getSystemService(KeyguardManager.class);
         long deadline = System.currentTimeMillis() + 15L * 60L * 1000L;
         while (System.currentTimeMillis() < deadline) {
-            if (um == null || um.isUserUnlocked()) {
+            if (isUnlocked(um, km)) {
                 return true;
             }
             try {
@@ -112,7 +136,13 @@ public final class AutoRootService extends Service {
                 return false;
             }
         }
-        return um == null || um.isUserUnlocked();
+        return isUnlocked(um, km);
+    }
+
+    private static boolean isUnlocked(UserManager um, KeyguardManager km) {
+        boolean userReady = um == null || um.isUserUnlocked();
+        boolean keyguardGone = km == null || !km.isKeyguardLocked();
+        return userReady && keyguardGone;
     }
 
     private void addLog(String line) {
@@ -125,6 +155,9 @@ public final class AutoRootService extends Service {
 
     private void finish(boolean success, String message) {
         addLog((success ? "[+] " : "[-] ") + message);
+        if (success) {
+            AppState.markRootLoadedThisBoot(this);
+        }
         AppState.setLastResult(this, message);
         AppState.saveLastLog(this, log.toString());
         updateNotification((success ? "成功: " : "失败: ") + message);

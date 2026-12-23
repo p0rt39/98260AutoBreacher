@@ -14,6 +14,13 @@
         <package android:name="com.hamondev.shevery" />
         <package android:name="com.resukisu.resukisu" />
         <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.rifsxd.ksunext" />
+        <package android:name="com.sukisu.ultra" />
+        <package android:name="io.github.a13e300.mksu" />
+        <package android:name="me.bmax.apatch" />
+        <package android:name="com.linux.permissionmanager" />
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="io.github.vvb2060.magisk" />
     </queries>
 
     <application

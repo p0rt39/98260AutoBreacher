@@ -28,6 +28,8 @@ final class AppState {
     static final String KEY_AUTO = "auto_enabled";
     static final String KEY_AUTO_SHIZUKU = "auto_shizuku_enabled";
     static final String KEY_LAST_BOOT = "last_auto_boot";
+    static final String KEY_FAKE_BOOT = "fake_attempt_boot";
+    static final String KEY_ROOT_BOOT = "root_loaded_boot";
     static final String KEY_LAST_RESULT = "last_auto_result";
     static final String KEY_LAST_LOG = "last_log";
 
@@ -71,6 +73,10 @@ final class AppState {
         prefs(ctx).edit().putBoolean(KEY_CHANNEL, installed).commit();
     }
 
+    static void clearAdbKey(Context ctx) {
+        prefs(ctx).edit().remove(KEY_PRIVATE).remove(KEY_PUBLIC).commit();
+    }
+
     static boolean isAutoEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_AUTO, false);
     }
@@ -90,6 +96,32 @@ final class AppState {
 
     static void setAutoStartShizuku(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_AUTO_SHIZUKU, enabled).commit();
+    }
+
+    static boolean isFakeAttemptedThisBoot(Context ctx) {
+        String boot = bootId();
+        return !boot.isEmpty()
+                && boot.equals(prefs(ctx).getString(KEY_FAKE_BOOT, ""));
+    }
+
+    static void markFakeAttemptedThisBoot(Context ctx) {
+        String boot = bootId();
+        if (!boot.isEmpty()) {
+            prefs(ctx).edit().putString(KEY_FAKE_BOOT, boot).commit();
+        }
+    }
+
+    static boolean isRootLoadedThisBoot(Context ctx) {
+        String boot = bootId();
+        return !boot.isEmpty()
+                && boot.equals(prefs(ctx).getString(KEY_ROOT_BOOT, ""));
+    }
+
+    static void markRootLoadedThisBoot(Context ctx) {
+        String boot = bootId();
+        if (!boot.isEmpty()) {
+            prefs(ctx).edit().putString(KEY_ROOT_BOOT, boot).commit();
+        }
     }
 
     static String bootId() {
