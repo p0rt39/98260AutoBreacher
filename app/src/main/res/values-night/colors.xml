@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="md_theme_primary">#4FD8D8</color>
+    <color name="md_theme_on_primary">#003737</color>
+    <color name="md_theme_primary_container">#004F4F</color>
+    <color name="md_theme_on_primary_container">#6FF7F6</color>
+
+    <color name="md_theme_secondary">#B1CCCB</color>
+    <color name="md_theme_on_secondary">#1C3535</color>
+    <color name="md_theme_secondary_container">#334B4B</color>
+    <color name="md_theme_on_secondary_container">#CCE8E7</color>
+
+    <color name="md_theme_tertiary">#B3C7E6</color>
+    <color name="md_theme_on_tertiary">#1C314B</color>
+    <color name="md_theme_tertiary_container">#334863</color>
+    <color name="md_theme_on_tertiary_container">#D3E4FF</color>
+
+    <color name="md_theme_error">#FFB4AB</color>
+    <color name="md_theme_on_error">#690005</color>
+    <color name="md_theme_error_container">#93000A</color>
+    <color name="md_theme_on_error_container">#FFDAD6</color>
+
+    <color name="md_theme_background">#0E1514</color>
+    <color name="md_theme_on_background">#DDE4E3</color>
+    <color name="md_theme_surface">#0E1514</color>
+    <color name="md_theme_on_surface">#DDE4E3</color>
+    <color name="md_theme_surface_variant">#3F4948</color>
+    <color name="md_theme_on_surface_variant">#BEC9C7</color>
+    <color name="md_theme_outline">#889392</color>
+    <color name="md_theme_outline_variant">#3F4948</color>
+
+    <color name="md_theme_surface_dim">#0E1514</color>
+    <color name="md_theme_surface_bright">#343A3A</color>
+    <color name="md_theme_surface_container_lowest">#090F0F</color>
+    <color name="md_theme_surface_container_low">#171D1D</color>
+    <color name="md_theme_surface_container">#1B2121</color>
+    <color name="md_theme_surface_container_high">#252B2B</color>
+    <color name="md_theme_surface_container_highest">#303636</color>
+
+    <color name="md_theme_inverse_surface">#DDE4E3</color>
+    <color name="md_theme_inverse_on_surface">#2C3232</color>
+    <color name="md_theme_inverse_primary">#006A6A</color>
+</resources>

@@ -149,7 +149,7 @@ public final class AutoRootService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification_24)
                 .setContentTitle("98260 AutoBreacher")
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
