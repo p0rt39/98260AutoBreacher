@@ -1,0 +1,190 @@
+package com.cve98260.autobreacher;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.UserManager;
+import android.util.Log;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class AutoRootService extends Service {
+    private static final String TAG = "98260AutoBreacher";
+    private static final String CHANNEL_ID = "autoroot";
+    private static final int NOTIFICATION_ID = 1001;
+
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final StringBuilder log = new StringBuilder();
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createChannel();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        startForegroundCompat("正在等待设备解锁...");
+        if (!AppState.isAutoEnabled(this) || !AppState.isChannelInstalled(this)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!running.compareAndSet(false, true)) {
+            return START_NOT_STICKY;
+        }
+        worker.execute(this::runAuto);
+        return START_NOT_STICKY;
+    }
+
+    private void runAuto() {
+        try {
+            if (!waitForUnlock()) {
+                finish(false, "等待用户解锁超时，本次开机自动 root 取消。");
+                return;
+            }
+            if (ExploitRunner.isKsuLoaded(this)) {
+                String shizuku = ExploitRunner.maybeAutoStartShizuku(this);
+                if (!shizuku.isEmpty()) {
+                    addLog("[shizuku] " + shizuku);
+                }
+                finish(true, "KernelSU 已经加载，无需重复运行。");
+                return;
+            }
+            String bootId = AppState.bootId();
+            String last = AppState.prefs(this).getString(AppState.KEY_LAST_BOOT, "");
+            if (bootId.equals(last)) {
+                Log.i(TAG, "auto root already attempted for boot " + bootId);
+                stopForegroundCompat();
+                stopSelf();
+                return;
+            }
+            AppState.prefs(this).edit()
+                    .putString(AppState.KEY_LAST_BOOT, bootId)
+                    .putString(AppState.KEY_LAST_LOG, "")
+                    .apply();
+            addLog("[auto] boot=" + bootId);
+            addLog("[auto] 开始自动 root（等待 exploit 完成）...");
+            updateNotification("正在运行 CVE-2026-98260 exploit...");
+
+            ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
+                @Override
+                public void onLog(String line) {
+                    addLog(line);
+                }
+
+                @Override
+                public void onDone(boolean success, String message) {
+                    AppState.setLastResult(AutoRootService.this, message);
+                    finish(success, message);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "auto root failed", t);
+            finish(false, "自动 root 异常: " + t);
+        }
+    }
+
+    private boolean waitForUnlock() {
+        UserManager um = getSystemService(UserManager.class);
+        long deadline = System.currentTimeMillis() + 15L * 60L * 1000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (um == null || um.isUserUnlocked()) {
+                return true;
+            }
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return um == null || um.isUserUnlocked();
+    }
+
+    private void addLog(String line) {
+        synchronized (log) {
+            log.append(line).append('\n');
+            AppState.saveLastLog(this, log.toString());
+        }
+        Log.i(TAG, line);
+    }
+
+    private void finish(boolean success, String message) {
+        addLog((success ? "[+] " : "[-] ") + message);
+        AppState.setLastResult(this, message);
+        AppState.saveLastLog(this, log.toString());
+        updateNotification((success ? "成功: " : "失败: ") + message);
+        stopForegroundCompat();
+        stopSelf();
+        running.set(false);
+    }
+
+    private void createChannel() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID, "98260 AutoBreacher", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("开机自动恢复临时 Root");
+            nm.createNotificationChannel(ch);
+        }
+    }
+
+    private Notification buildNotification(String text) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("98260 AutoBreacher")
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .build();
+    }
+
+    private void startForegroundCompat(String text) {
+        Notification n = buildNotification(text);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NOTIFICATION_ID, n);
+        }
+    }
+
+    private void updateNotification(String text) {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID, buildNotification(text));
+        }
+    }
+
+    private void stopForegroundCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+}
