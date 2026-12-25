@@ -102,7 +102,7 @@
 
 ## 构建
 
-需要 JDK 17、Android SDK（compileSdk 34 / build-tools 34.0.0）以及 Gradle 8.5+。
+需要 JDK 17、Android SDK（compileSdk 34 / build-tools 34.0.0）。仓库已包含 Gradle Wrapper（Gradle 8.7）。
 
 ```powershell
 # 在项目根目录
@@ -112,7 +112,17 @@ gradlew.bat assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-仓库未包含 Gradle Wrapper，若本机没有 `gradlew`，请使用已安装的 Gradle 或由 Android Studio 打开项目构建。
+### Release
+
+推送 `v*` 标签（如 `v1.0.0`）会触发 `.github/workflows/release.yml`，自动构建签名 APK 并创建 GitHub Release
+（需在仓库 Secrets 中配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）。
+
+本地构建 release 包时通过环境变量 `KEYSTORE_PATH`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`
+提供签名信息，并可覆盖版本号：
+
+```powershell
+gradlew.bat assembleRelease -PversionName=1.0.0 -PversionCode=1
+```
 
 ---
 
