@@ -82,4 +82,11 @@
         <item name="chipStartPadding">10dp</item>
         <item name="chipEndPadding">10dp</item>
     </style>
+
+    <style name="Widget.AutoBreacher.FilterChip" parent="Widget.Material3.Chip.Filter">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">12sp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="ensureMinTouchTargetSize">false</item>
+    </style>
 </resources>

@@ -15,26 +15,28 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.widget.NestedScrollView;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.divider.MaterialDividerItemDecoration;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -51,9 +53,18 @@ public final class MainActivity extends AppCompatActivity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final StringBuilder log = new StringBuilder();
+    private boolean started;
+    private static boolean sessionHeaderLogged;
+    private String lastStatusLog;
 
     private static final String STATE_LOG_PAGE = "log_page";
+    private static final String STATE_LOG_SHOW_ALL = "log_show_all";
+
+    private static final int BUSY_NONE = 0;
+    private static final int BUSY_PREFLIGHT = 1;
+    private static final int BUSY_EXPLOIT = 2;
+    private static final int BUSY_INSTALL_CHANNEL = 3;
+    private static final int BUSY_REMOVE_CHANNEL = 4;
 
     private MaterialToolbar toolbar;
     private MenuItem refreshItem;
@@ -65,9 +76,9 @@ public final class MainActivity extends AppCompatActivity {
     private CircularProgressIndicator rootProgress;
     private TextView rootHeadline;
     private TextView rootSupporting;
-    private static final int TONE_NEUTRAL = 0;
-    private static final int TONE_POSITIVE = 1;
-    private static final int TONE_WARNING = 2;
+    private static final int TONE_NEUTRAL = UiFormatter.TONE_NEUTRAL;
+    private static final int TONE_POSITIVE = UiFormatter.TONE_POSITIVE;
+    private static final int TONE_WARNING = UiFormatter.TONE_WARNING;
 
     private Chip shizukuStatus;
     private Chip channelStatus;
@@ -76,6 +87,8 @@ public final class MainActivity extends AppCompatActivity {
     private MaterialButton rebootBtn;
     private LinearProgressIndicator busyProgress;
     private TextView shizukuManagerValue;
+    private View channelAddressRow;
+    private View channelPortRow;
     private TextView channelAddressValue;
     private TextView channelPortValue;
     private View suNameRow;
@@ -83,12 +96,18 @@ public final class MainActivity extends AppCompatActivity {
     private MaterialButton installBtn;
     private MaterialButton removeChannelBtn;
     private MaterialButton openShizukuBtn;
+    private View autoRootRow;
+    private View autoShizukuRow;
     private MaterialSwitch autoSwitch;
     private MaterialSwitch autoShizukuSwitch;
     private TextView deviceValue;
     private TextView deviceCodeValue;
+    private View buildRow;
     private TextView buildValue;
+    private View kernelRow;
     private TextView kernelValue;
+    private String fullBuildText = "";
+    private String fullKernelText = "";
     private View rootVerifyBlock;
     private View rootUidRow;
     private View rootSelinuxRow;
@@ -96,20 +115,31 @@ public final class MainActivity extends AppCompatActivity {
     private TextView rootUidValue;
     private TextView rootSelinuxValue;
     private TextView rootContextValue;
+    private View rootParkedBlock;
+    private View parkedTriggerRow;
+    private View parkedPidRow;
+    private View parkedMarkerRow;
+    private TextView parkedTriggerValue;
+    private TextView parkedPidValue;
+    private TextView parkedMarkerValue;
+    private View lastResultRow;
+    private Chip lastResultBadge;
     private TextView lastResultValue;
-    private TextView logView;
-    private ScrollView logScroll;
+    private TextView lastResultAction;
+    private ChipGroup logFilterGroup;
+    private RecyclerView logRecycler;
+    private TextView logEmptyView;
+    private LogAdapter logAdapter;
     private ImageButton copyLogBtn;
     private ImageButton clearLogBtn;
     private View guideHeader;
     private View guideBody;
     private ImageView guideArrow;
 
-    private volatile boolean busy;
+    private volatile int busyOp = BUSY_NONE;
     private boolean pendingShizukuRun;
     private boolean suppressAuto;
     private boolean guideExpanded;
-    private boolean logInitializing = true;
     private boolean resumed;
     private boolean envLoaded;
     private EnvironmentChecker.Status env;
@@ -118,6 +148,7 @@ public final class MainActivity extends AppCompatActivity {
     private RootCheck rootCheck;
     private int statusSeq;
     private boolean logPageShown;
+    private boolean logShowAll;
 
     private final Runnable runningPoll = new Runnable() {
         @Override
@@ -127,6 +158,18 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
     };
+
+    private final AppLog.Listener appLogListener = line -> main.post(() -> {
+        if (!started || isFinishing() || isDestroyed() || logAdapter == null) {
+            return;
+        }
+        boolean stickBottom = logRecycler != null && !logRecycler.canScrollVertically(1);
+        boolean added = logAdapter.appendLine(line);
+        updateLogEmptyState();
+        if (added && stickBottom && logPageShown) {
+            scrollLogToBottom();
+        }
+    });
 
     private final OnBackPressedCallback logBackCallback = new OnBackPressedCallback(false) {
         @Override
@@ -175,11 +218,16 @@ public final class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(savedInstanceState);
+        AppLog.init(this);
         setContentView(R.layout.activity_main);
         bindViews();
         getOnBackPressedDispatcher().addCallback(this, logBackCallback);
         logPageShown = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_LOG_PAGE, false);
+        logShowAll = savedInstanceState != null
+                && savedInstanceState.getBoolean(STATE_LOG_SHOW_ALL, false);
+        logAdapter.setShowRawPayload(logShowAll);
+        logFilterGroup.check(logShowAll ? R.id.chipLogAll : R.id.chipLogSummary);
         showPage(logPageShown);
         bottomNav.setSelectedItemId(logPageShown ? R.id.nav_log : R.id.nav_main);
 
@@ -207,20 +255,37 @@ public final class MainActivity extends AppCompatActivity {
         String info = ExploitRunner.deviceInfo();
         populateDeviceInfo(info);
 
-        logInitializing = true;
-        appendLog("98260 AutoBreacher / xuanyuan");
-        appendLog(info);
-        String old = AppState.lastLog(this);
-        if (!old.isEmpty()) {
-            appendLog("--- 上次日志 ---");
-            appendLog(old);
+        if (!sessionHeaderLogged) {
+            sessionHeaderLogged = true;
+            appendLog("98260 AutoBreacher / xuanyuan（boot="
+                    + UiFormatter.formatBootIdShort(AppState.bootId()) + "）");
+            appendLog(info);
         }
-        logInitializing = false;
-        logScroll.scrollTo(0, 0);
 
+        renderLastResult();
         updateRootUi();
         updateButtons();
         refreshStatus();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        String snapshot = AppLog.attach(this, appLogListener);
+        logAdapter.replaceAll(snapshot);
+        updateLogEmptyState();
+        if (logPageShown) {
+            scrollLogToBottom();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        AppLog.detach(appLogListener);
+        AppLog.flush(this);
+        super.onStop();
     }
 
     @Override
@@ -254,6 +319,8 @@ public final class MainActivity extends AppCompatActivity {
         rebootBtn = findViewById(R.id.rebootBtn);
         busyProgress = findViewById(R.id.busyProgress);
         shizukuManagerValue = findViewById(R.id.shizukuManagerValue);
+        channelAddressRow = findViewById(R.id.channelAddressRow);
+        channelPortRow = findViewById(R.id.channelPortRow);
         channelAddressValue = findViewById(R.id.channelAddressValue);
         channelPortValue = findViewById(R.id.channelPortValue);
         suNameRow = findViewById(R.id.suNameRow);
@@ -261,11 +328,15 @@ public final class MainActivity extends AppCompatActivity {
         installBtn = findViewById(R.id.installBtn);
         removeChannelBtn = findViewById(R.id.removeChannelBtn);
         openShizukuBtn = findViewById(R.id.openShizukuBtn);
+        autoRootRow = findViewById(R.id.autoRootRow);
+        autoShizukuRow = findViewById(R.id.autoShizukuRow);
         autoSwitch = findViewById(R.id.autoSwitch);
         autoShizukuSwitch = findViewById(R.id.autoShizukuSwitch);
         deviceValue = findViewById(R.id.deviceValue);
         deviceCodeValue = findViewById(R.id.deviceCodeValue);
+        buildRow = findViewById(R.id.buildRow);
         buildValue = findViewById(R.id.buildValue);
+        kernelRow = findViewById(R.id.kernelRow);
         kernelValue = findViewById(R.id.kernelValue);
         rootVerifyBlock = findViewById(R.id.rootVerifyBlock);
         rootUidRow = findViewById(R.id.rootUidRow);
@@ -274,14 +345,48 @@ public final class MainActivity extends AppCompatActivity {
         rootUidValue = findViewById(R.id.rootUidValue);
         rootSelinuxValue = findViewById(R.id.rootSelinuxValue);
         rootContextValue = findViewById(R.id.rootContextValue);
+        rootParkedBlock = findViewById(R.id.rootParkedBlock);
+        parkedTriggerRow = findViewById(R.id.parkedTriggerRow);
+        parkedPidRow = findViewById(R.id.parkedPidRow);
+        parkedMarkerRow = findViewById(R.id.parkedMarkerRow);
+        parkedTriggerValue = findViewById(R.id.parkedTriggerValue);
+        parkedPidValue = findViewById(R.id.parkedPidValue);
+        parkedMarkerValue = findViewById(R.id.parkedMarkerValue);
+        lastResultRow = findViewById(R.id.lastResultRow);
+        lastResultBadge = findViewById(R.id.lastResultBadge);
         lastResultValue = findViewById(R.id.lastResultValue);
-        logView = findViewById(R.id.logView);
-        logScroll = findViewById(R.id.logScroll);
+        lastResultAction = findViewById(R.id.lastResultAction);
+        logFilterGroup = findViewById(R.id.logFilterGroup);
+        logRecycler = findViewById(R.id.logRecycler);
+        logEmptyView = findViewById(R.id.logEmptyView);
         copyLogBtn = findViewById(R.id.copyLogBtn);
         clearLogBtn = findViewById(R.id.clearLogBtn);
         guideHeader = findViewById(R.id.guideHeader);
         guideBody = findViewById(R.id.guideBody);
         guideArrow = findViewById(R.id.guideArrow);
+
+        logAdapter = new LogAdapter(entry -> {
+            copyTextToClipboard(getString(R.string.app_name), entry.raw);
+            showSnackbar(R.string.log_entry_copied);
+        });
+        logRecycler.setLayoutManager(new LinearLayoutManager(this));
+        logRecycler.setAdapter(logAdapter);
+        MaterialDividerItemDecoration divider = new MaterialDividerItemDecoration(
+                this, MaterialDividerItemDecoration.VERTICAL);
+        divider.setLastItemDecorated(false);
+        divider.setDividerInsetStart(dp(14));
+        divider.setDividerInsetEnd(dp(14));
+        logRecycler.addItemDecoration(divider);
+
+        logFilterGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            boolean showAll = checkedIds.contains(R.id.chipLogAll);
+            logShowAll = showAll;
+            logAdapter.setShowRawPayload(showAll);
+            updateLogEmptyState();
+            if (logPageShown) {
+                scrollLogToBottom();
+            }
+        });
 
         refreshItem = toolbar.getMenu().findItem(R.id.action_refresh);
         if (refreshItem != null && refreshItem.getIcon() != null) {
@@ -317,6 +422,31 @@ public final class MainActivity extends AppCompatActivity {
         copyLogBtn.setOnClickListener(v -> copyLog());
         clearLogBtn.setOnClickListener(v -> clearLog());
         guideHeader.setOnClickListener(v -> toggleGuide());
+        autoRootRow.setOnClickListener(v -> {
+            if (autoSwitch.isEnabled()) {
+                autoSwitch.toggle();
+            }
+        });
+        autoShizukuRow.setOnClickListener(v -> {
+            if (autoShizukuSwitch.isEnabled()) {
+                autoShizukuSwitch.toggle();
+            }
+        });
+        buildRow.setOnClickListener(v -> {
+            if (!fullBuildText.isEmpty()) {
+                copyTextToClipboard(getString(R.string.info_build_label), fullBuildText);
+                showSnackbar(getString(R.string.info_value_copied,
+                        getString(R.string.info_build_label)));
+            }
+        });
+        kernelRow.setOnClickListener(v -> {
+            if (!fullKernelText.isEmpty()) {
+                copyTextToClipboard(getString(R.string.info_kernel_label), fullKernelText);
+                showSnackbar(getString(R.string.info_value_copied,
+                        getString(R.string.info_kernel_label)));
+            }
+        });
+        lastResultRow.setOnClickListener(v -> bottomNav.setSelectedItemId(R.id.nav_log));
 
         autoSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressAuto) {
@@ -359,21 +489,26 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void scrollLogToBottom() {
-        if (logScroll.getHeight() > 0) {
-            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        if (logRecycler == null || logAdapter == null) {
             return;
         }
-        logScroll.getViewTreeObserver().addOnGlobalLayoutListener(
-                new ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override
-                    public void onGlobalLayout() {
-                        if (logScroll.getHeight() <= 0) {
-                            return;
-                        }
-                        logScroll.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                        logScroll.fullScroll(View.FOCUS_DOWN);
-                    }
-                });
+        int count = logAdapter.getItemCount();
+        if (count > 0) {
+            logRecycler.post(() -> {
+                int last = logAdapter.getItemCount() - 1;
+                if (last >= 0) {
+                    logRecycler.scrollToPosition(last);
+                }
+            });
+        }
+    }
+
+    private void updateLogEmptyState() {
+        if (logEmptyView == null || logAdapter == null) {
+            return;
+        }
+        boolean empty = logAdapter.getItemCount() == 0;
+        logEmptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
     }
 
     private void populateDeviceInfo(String info) {
@@ -385,11 +520,46 @@ public final class MainActivity extends AppCompatActivity {
                 ? getString(R.string.value_not_available) : deviceName);
         deviceCodeValue.setText(device.isEmpty()
                 ? getString(R.string.value_not_available) : device);
-        buildValue.setText(Build.DISPLAY == null
-                ? getString(R.string.value_not_available) : Build.DISPLAY);
-        String kernel = readInfoValue(info, "kernel=");
-        kernelValue.setText(kernel.isEmpty()
-                ? getString(R.string.value_not_available) : kernel);
+        fullBuildText = Build.DISPLAY == null ? "" : Build.DISPLAY.trim();
+        buildValue.setText(fullBuildText.isEmpty()
+                ? getString(R.string.value_not_available) : fullBuildText);
+        fullKernelText = readInfoValue(info, "kernel=");
+        kernelValue.setText(fullKernelText.isEmpty()
+                ? getString(R.string.value_not_available) : fullKernelText);
+    }
+
+    private void renderLastResult() {
+        if (lastResultValue == null) {
+            return;
+        }
+        UiFormatter.ResultSummary summary =
+                UiFormatter.formatLastResult(AppState.lastResult(this));
+        if (summary.isEmpty()) {
+            lastResultBadge.setVisibility(View.GONE);
+            lastResultAction.setVisibility(View.GONE);
+            lastResultValue.setText(R.string.value_none);
+            return;
+        }
+        if (summary.badge.isEmpty()) {
+            lastResultBadge.setVisibility(View.GONE);
+        } else {
+            lastResultBadge.setVisibility(View.VISIBLE);
+            setBadge(lastResultBadge, summary.badge, summary.tone);
+        }
+        lastResultValue.setText(summary.text);
+        lastResultAction.setVisibility(View.VISIBLE);
+    }
+
+    private boolean isBusy() {
+        return busyOp != BUSY_NONE;
+    }
+
+    private boolean isExploitBusy() {
+        return busyOp == BUSY_PREFLIGHT || busyOp == BUSY_EXPLOIT;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private static String readInfoValue(String info, String key) {
@@ -412,23 +582,37 @@ public final class MainActivity extends AppCompatActivity {
         if (rootBtn == null) {
             return;
         }
-        boolean canAct = !busy;
-        boolean runningNow = busy || (env != null && env.exploitRunning);
+        boolean canAct = !isBusy();
+        boolean exploitRunningNow = isExploitBusy() || (env != null && env.exploitRunning);
         boolean blocked = env != null && env.blocked();
+        boolean channelConfigured = (env != null && env.channelConfigured)
+                || AppState.isChannelInstalled(this);
         installBtn.setEnabled(canAct);
-        removeChannelBtn.setEnabled(canAct
-                && ((env != null && env.channelConfigured)
-                        || AppState.isChannelInstalled(this)));
+        if (busyOp == BUSY_INSTALL_CHANNEL) {
+            installBtn.setText(R.string.action_installing_channel);
+        } else if (channelConfigured) {
+            installBtn.setText(R.string.action_reinstall_channel);
+        } else {
+            installBtn.setText(R.string.action_install_channel);
+        }
+        boolean showRemove = channelConfigured || busyOp == BUSY_REMOVE_CHANNEL;
+        removeChannelBtn.setVisibility(showRemove ? View.VISIBLE : View.GONE);
+        removeChannelBtn.setEnabled(canAct && channelConfigured);
+        removeChannelBtn.setText(busyOp == BUSY_REMOVE_CHANNEL
+                ? R.string.action_removing_channel : R.string.action_remove_channel);
+
         openShizukuBtn.setEnabled(canAct);
         autoSwitch.setEnabled(canAct);
         autoShizukuSwitch.setEnabled(canAct);
         rebootBtn.setEnabled(ShizukuHelper.isReady()
                 || (env != null && (env.ksuLoaded || env.channelReady)));
-        rootBtn.setEnabled(canAct && !pendingShizukuRun && env != null && !blocked);
-        if (runningNow) {
+        rootBtn.setEnabled(canAct && !pendingShizukuRun && envLoaded && env != null && !blocked);
+        if (exploitRunningNow) {
             rootBtn.setText(R.string.action_running);
         } else if (pendingShizukuRun) {
             rootBtn.setText(R.string.action_waiting_shizuku);
+        } else if (!envLoaded || env == null) {
+            rootBtn.setText(R.string.action_checking);
         } else if (blocked) {
             rootBtn.setText(env.ksuLoaded
                     ? R.string.action_root_disabled_loaded
@@ -436,7 +620,7 @@ public final class MainActivity extends AppCompatActivity {
         } else {
             rootBtn.setText(R.string.action_get_root);
         }
-        busyProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        busyProgress.setVisibility(isBusy() ? View.VISIBLE : View.GONE);
         if (refreshItem != null) {
             refreshItem.setEnabled(canAct);
             Drawable icon = refreshItem.getIcon();
@@ -523,16 +707,25 @@ public final class MainActivity extends AppCompatActivity {
         int supportingColor = themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
         String supporting = "";
         boolean showVerify = false;
+        boolean showParkedDetails = false;
         if (envLoaded && env != null && env.ksuLoaded) {
-            rootHeadline.setText(R.string.root_state_loaded);
-            supporting = env.rootReason;
+            boolean suOnly = env.rootSource == EnvironmentChecker.Status.ROOT_SU;
+            rootHeadline.setText(suOnly
+                    ? R.string.root_state_loaded_su : R.string.root_state_loaded);
+            if (env.rootSource == EnvironmentChecker.Status.ROOT_SU) {
+                supporting = getString(R.string.root_desc_loaded_su);
+            } else if (env.rootSource == EnvironmentChecker.Status.ROOT_RECORD) {
+                supporting = getString(R.string.root_desc_loaded_record);
+            } else {
+                supporting = getString(R.string.root_desc_loaded_ksu);
+            }
             rootIcon.setImageResource(R.drawable.ic_verified_24);
             rootIcon.setVisibility(View.VISIBLE);
             rootProgress.setVisibility(View.GONE);
             badgeColor = themeColor(com.google.android.material.R.attr.colorPrimaryContainer);
             iconTint = themeColor(com.google.android.material.R.attr.colorOnPrimaryContainer);
             showVerify = true;
-        } else if (busy || (env != null && env.exploitRunning)) {
+        } else if (isExploitBusy() || (env != null && env.exploitRunning)) {
             rootHeadline.setText(R.string.root_state_running);
             supporting = getString(R.string.root_desc_running);
             rootIcon.setVisibility(View.INVISIBLE);
@@ -547,19 +740,33 @@ public final class MainActivity extends AppCompatActivity {
             iconTint = themeColor(com.google.android.material.R.attr.colorOnSecondaryContainer);
         } else if (env.parked) {
             rootHeadline.setText(R.string.root_state_blocked_parked);
-            supporting = getString(R.string.root_desc_blocked_parked,
-                    env.parkedReason.isEmpty()
-                            ? getString(R.string.value_not_available) : env.parkedReason);
+            supporting = getString(env.parkedByTimerProc
+                    ? R.string.root_desc_blocked_parked_proc
+                    : R.string.root_desc_blocked_parked_simple);
             rootIcon.setImageResource(R.drawable.ic_lock_24);
             rootIcon.setVisibility(View.VISIBLE);
             rootProgress.setVisibility(View.GONE);
             badgeColor = themeColor(com.google.android.material.R.attr.colorErrorContainer);
             iconTint = themeColor(com.google.android.material.R.attr.colorOnErrorContainer);
             supportingColor = themeColor(com.google.android.material.R.attr.colorError);
+            showParkedDetails = true;
         } else {
             rootHeadline.setText(R.string.root_state_not_loaded);
-            supporting = env.transportReady()
-                    ? "" : getString(R.string.root_desc_no_transport);
+            if (env.transportReady()) {
+                if (!env.suManagerInstalled) {
+                    supporting = getString(R.string.root_desc_ready_no_su);
+                } else if (env.shizukuReady) {
+                    supporting = getString(R.string.root_desc_ready_shizuku);
+                } else {
+                    supporting = getString(R.string.root_desc_ready_adb);
+                }
+            } else if (env.shizukuAlive && !env.shizukuGranted) {
+                supporting = getString(R.string.root_desc_shizuku_unauth);
+            } else if (env.channelConfigured && !env.channelReady) {
+                supporting = getString(R.string.root_desc_channel_pending);
+            } else {
+                supporting = getString(R.string.root_desc_no_transport);
+            }
             rootIcon.setImageResource(R.drawable.ic_lock_24);
             rootIcon.setVisibility(View.VISIBLE);
             rootProgress.setVisibility(View.GONE);
@@ -578,6 +785,21 @@ public final class MainActivity extends AppCompatActivity {
             bindVerifyRow(rootUidRow, rootUidValue, rootCheck.uid);
             bindVerifyRow(rootSelinuxRow, rootSelinuxValue, rootCheck.selinux);
             bindVerifyRow(rootContextRow, rootContextValue, rootCheck.context);
+        }
+
+        if (showParkedDetails && env != null) {
+            String triggers = UiFormatter.formatParkedTriggers(env);
+            String pid = env.parkedTimerPid == null ? "" : env.parkedTimerPid.trim();
+            String marker = UiFormatter.formatLogMarker(env.parkedLogMarker);
+            boolean hasAny = !triggers.isEmpty() || !pid.isEmpty() || !marker.isEmpty();
+            rootParkedBlock.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+            if (hasAny) {
+                bindVerifyRow(parkedTriggerRow, parkedTriggerValue, triggers);
+                bindVerifyRow(parkedPidRow, parkedPidValue, pid);
+                bindVerifyRow(parkedMarkerRow, parkedMarkerValue, marker);
+            }
+        } else {
+            rootParkedBlock.setVisibility(View.GONE);
         }
     }
 
@@ -624,11 +846,18 @@ public final class MainActivity extends AppCompatActivity {
                 ? R.string.state_installed : R.string.state_not_installed);
 
         String portProp = AppState.systemProperty("persist.adb.tcp.port");
-        String portText = portProp == null || portProp.trim().isEmpty()
-                ? getString(R.string.port_not_set) : portProp.trim();
-        channelAddressValue.setText(getString(R.string.channel_address_format,
-                AdbLocal.DEFAULT_PORT));
-        channelPortValue.setText(portText);
+        String portTrimmed = portProp == null ? "" : portProp.trim();
+        boolean hasPort = !portTrimmed.isEmpty();
+        channelAddressRow.setVisibility(env.channelConfigured ? View.VISIBLE : View.GONE);
+        channelPortRow.setVisibility(
+                (env.channelConfigured || hasPort) ? View.VISIBLE : View.GONE);
+        if (env.channelConfigured) {
+            channelAddressValue.setText(getString(R.string.channel_address_format,
+                    AdbLocal.DEFAULT_PORT));
+        }
+        if (env.channelConfigured || hasPort) {
+            channelPortValue.setText(hasPort ? portTrimmed : getString(R.string.port_not_set));
+        }
         String channelState;
         int channelTone;
         if (env.channelState == EnvironmentChecker.Status.CHANNEL_READY) {
@@ -661,7 +890,8 @@ public final class MainActivity extends AppCompatActivity {
         if (rootHeadline == null) {
             return;
         }
-        if (busy) {
+        renderLastResult();
+        if (isBusy()) {
             updateButtons();
             updateRootUi();
             return;
@@ -671,34 +901,47 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         updateButtons();
-        String lastResult = AppState.lastResult(this);
-        lastResultValue.setText(lastResult.isEmpty()
-                ? getString(R.string.value_none) : lastResult);
 
         statusRefreshing = true;
         final int seq = ++statusSeq;
         worker.execute(() -> {
-            EnvironmentChecker.Status st = EnvironmentChecker.check(this);
+            EnvironmentChecker.Status st;
             RootCheck check = null;
-            if (st.ksuLoaded && (st.shizukuReady || st.channelReady)) {
-                String v = ExploitRunner.verifyRoot(this);
-                if (v != null && !v.isEmpty() && !v.startsWith("ERR:")) {
-                    RootCheck parsed = parseRootVerify(v);
-                    if (parsed.hasAny()) {
-                        check = parsed;
+            try {
+                st = EnvironmentChecker.check(this);
+                if (st.ksuLoaded && (st.shizukuReady || st.channelReady)) {
+                    String v = ExploitRunner.verifyRoot(this);
+                    if (v != null && !v.isEmpty() && !v.startsWith("ERR:")) {
+                        RootCheck parsed = parseRootVerify(v);
+                        if (parsed.hasAny()) {
+                            check = parsed;
+                        }
                     }
                 }
+            } catch (Throwable t) {
+                final String err = String.valueOf(t);
+                postUi(() -> {
+                    statusRefreshing = false;
+                    appendLog("[!] 状态刷新异常：" + err);
+                    if (statusRefreshPending) {
+                        statusRefreshPending = false;
+                        refreshStatus();
+                    }
+                });
+                return;
             }
+            final EnvironmentChecker.Status finalStatus = st;
             final RootCheck finalCheck = check;
             postUi(() -> {
                 statusRefreshing = false;
                 if (seq == statusSeq) {
-                    env = st;
+                    env = finalStatus;
                     envLoaded = true;
                     rootCheck = finalCheck;
                     applyEnvStatus();
                     updateButtons();
-                    if (st.exploitRunning && !busy && resumed) {
+                    logStatusIfChanged(finalStatus, finalCheck);
+                    if (finalStatus.exploitRunning && !isBusy() && resumed) {
                         main.removeCallbacks(runningPoll);
                         main.postDelayed(runningPoll, 2000);
                     } else {
@@ -711,6 +954,88 @@ public final class MainActivity extends AppCompatActivity {
                 }
             });
         });
+    }
+
+    private void logStatusIfChanged(EnvironmentChecker.Status st, RootCheck check) {
+        StringBuilder sig = new StringBuilder();
+        sig.append(st.bootId).append('|')
+                .append(st.ksuLoaded).append('|').append(st.rootReason)
+                .append('|').append(st.parked).append('|').append(st.parkedReason)
+                .append('|').append(st.exploitRunning)
+                .append('|').append(st.shizukuAlive).append('|').append(st.shizukuGranted)
+                .append('|').append(st.channelConfigured).append('|').append(st.channelState)
+                .append('|').append(st.channelReady)
+                .append('|').append(st.suManagerSummary)
+                .append('|').append(st.probeOk).append('|').append(st.probeDetail);
+        if (check != null) {
+            sig.append('|').append(check.uid).append(check.selinux).append(check.context);
+        }
+        String signature = sig.toString();
+        if (signature.equals(lastStatusLog)) {
+            return;
+        }
+        lastStatusLog = signature;
+        String stateText;
+        if (st.ksuLoaded) {
+            stateText = "已加载 Root";
+        } else if (st.parked) {
+            stateText = "已锁定（需重启）";
+        } else if (st.exploitRunning) {
+            stateText = "正在获取 Root";
+        } else {
+            stateText = "未加载 Root";
+        }
+        String shizuku = !st.shizukuAlive ? "未运行"
+                : (st.shizukuGranted ? "已授权" : "未授权");
+        String channel;
+        switch (st.channelState) {
+            case EnvironmentChecker.Status.CHANNEL_READY:
+                channel = "可用";
+                break;
+            case EnvironmentChecker.Status.CHANNEL_KEY_UNAUTHORIZED:
+                channel = "密钥未授权";
+                break;
+            case EnvironmentChecker.Status.CHANNEL_UNREACHABLE:
+                channel = "不可达";
+                break;
+            default:
+                channel = "未安装";
+                break;
+        }
+        String su = st.suManagerSummary.isEmpty() ? "未安装" : st.suManagerSummary;
+        AppLog.add("status", stateText + " · Shizuku " + shizuku
+                + " · ADB通道 " + channel + " · SU " + su);
+        if (st.ksuLoaded && !st.rootReason.isEmpty()) {
+            AppLog.add("debug", "Root 检测详情：" + st.rootReason);
+        }
+        if (st.parked) {
+            StringBuilder summary = new StringBuilder("锁定依据：")
+                    .append(UiFormatter.formatParkedTriggers(st));
+            if (st.parkedTimerPid != null && !st.parkedTimerPid.isEmpty()) {
+                summary.append(" · PID ").append(st.parkedTimerPid);
+            }
+            String marker = UiFormatter.formatLogMarker(st.parkedLogMarker);
+            if (!marker.isEmpty()) {
+                summary.append(" · ").append(marker);
+            }
+            AppLog.add("status", summary.toString());
+            if (!st.parkedReason.isEmpty()) {
+                AppLog.add("debug", "锁定原始依据：" + st.parkedReason);
+            }
+        }
+        if (check != null && check.hasAny()) {
+            StringBuilder v = new StringBuilder("Root 校验：UID=").append(check.uid);
+            if (!check.selinux.isEmpty()) {
+                v.append(" · SELinux=").append(check.selinux);
+            }
+            if (!check.context.isEmpty()) {
+                v.append(" · ").append(check.context);
+            }
+            AppLog.add("status", v.toString());
+        }
+        if (!st.probeOk && !st.probeDetail.isEmpty()) {
+            AppLog.add("status", "探测提示：" + st.probeDetail);
+        }
     }
 
     private boolean isChannelReadyNow() {
@@ -756,10 +1081,10 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void preflightAndRun() {
-        if (busy) {
+        if (isBusy()) {
             return;
         }
-        busy = true;
+        busyOp = BUSY_PREFLIGHT;
         updateButtons();
         appendLog("=== 执行前环境复检 ===");
         worker.execute(() -> {
@@ -769,27 +1094,33 @@ public final class MainActivity extends AppCompatActivity {
                 envLoaded = true;
                 applyEnvStatus();
                 if (st.ksuLoaded) {
-                    appendLog("[-] 复检终止：系统已获取 Root / KernelSU 已加载（"
-                            + st.rootReason + "），不能再次执行 exploit。");
-                    busy = false;
+                    appendLog("[-] 复检终止：系统已获取 Root，不能再次执行。");
+                    if (!st.rootReason.isEmpty()) {
+                        AppLog.add("debug", "Root 检测详情：" + st.rootReason);
+                    }
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     return;
                 }
                 if (st.exploitRunning) {
                     appendLog("复检终止：已有 exploit 正在执行，请等待完成。");
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     return;
                 }
                 if (st.parked) {
-                    appendLog("[-] 复检终止：" + st.parkedReason + "。请重启设备后再试。");
-                    busy = false;
+                    appendLog("[-] 复检终止：本次开机已锁定（"
+                            + UiFormatter.formatParkedTriggers(st) + "），请重启设备后再试。");
+                    if (!st.parkedReason.isEmpty()) {
+                        AppLog.add("debug", "锁定原始依据：" + st.parkedReason);
+                    }
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     return;
                 }
                 if (!st.transportReady()) {
                     appendLog("[-] 复检终止：Shizuku 未运行或未授权。");
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     guideToShizuku();
                     return;
@@ -797,27 +1128,27 @@ public final class MainActivity extends AppCompatActivity {
                 if (!st.probeOk) {
                     appendLog("[-] 复检终止：无法完成系统状态探测"
                             + (st.probeDetail.isEmpty() ? "" : "（" + st.probeDetail + "）"));
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     return;
                 }
                 if (!st.suManagerInstalled) {
                     appendLog("[!] 未检测到 KernelSU / BakaSU 等 SU 管理器。");
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     showSuManagerMissingDialog();
                     return;
                 }
                 appendLog("[+] 环境复检通过：未获取 Root、本次开机未尝试 exploit、通道可用、SU 管理器："
                         + st.suManagerSummary);
-                busy = false;
+                busyOp = BUSY_NONE;
                 startExploitNow();
             });
         });
     }
 
     private void runInstallChannel() {
-        if (busy) {
+        if (isBusy()) {
             return;
         }
         new MaterialAlertDialogBuilder(this)
@@ -834,7 +1165,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void runRemoveChannel() {
-        if (busy) {
+        if (isBusy()) {
             return;
         }
         new MaterialAlertDialogBuilder(this)
@@ -851,10 +1182,10 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void checkRootAndRun(boolean remove) {
-        if (busy) {
+        if (isBusy()) {
             return;
         }
-        busy = true;
+        busyOp = remove ? BUSY_REMOVE_CHANNEL : BUSY_INSTALL_CHANNEL;
         updateButtons();
         appendLog("=== 检查 Breacher 的 root 权限 ===");
         worker.execute(() -> {
@@ -866,7 +1197,7 @@ public final class MainActivity extends AppCompatActivity {
                     env = st;
                     envLoaded = true;
                     applyEnvStatus();
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     appendLog("[-] Breacher 尚未获得 root：" + id);
                     showInstallNeedRootDialog(st.ksuLoaded, st.suManagerPackage, remove);
@@ -888,7 +1219,7 @@ public final class MainActivity extends AppCompatActivity {
                     } else {
                         appendLog("[-] 删除失败：请确认当前已有 root，且 SU 管理器已授予 Breacher root。");
                     }
-                    busy = false;
+                    busyOp = BUSY_NONE;
                     updateButtons();
                     refreshStatus();
                     showSnackbar(done
@@ -906,7 +1237,7 @@ public final class MainActivity extends AppCompatActivity {
                 } else {
                     appendLog("[-] 通道安装失败：请确认当前已有 root，且 SU 管理器已授予 Breacher root。");
                 }
-                busy = false;
+                busyOp = BUSY_NONE;
                 updateButtons();
                 refreshStatus();
                 showSnackbar(done
@@ -958,7 +1289,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void runRootNow() {
-        if (busy || pendingShizukuRun) {
+        if (isBusy() || pendingShizukuRun) {
             return;
         }
         if (env == null || !envLoaded) {
@@ -966,8 +1297,7 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         if (env.ksuLoaded) {
-            appendLog("[-] 系统已获取 Root / KernelSU 已加载（" + env.rootReason
-                    + "），不能再次执行 exploit。");
+            appendLog("[-] 系统已获取 Root，重启前不能再次执行。");
             showSnackbar(R.string.hint_root_blocked_loaded);
             return;
         }
@@ -976,7 +1306,8 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         if (env.parked) {
-            appendLog("[-] " + env.parkedReason + "；本次开机不能再次执行 exploit，请重启。");
+            appendLog("[-] 本次开机已锁定（"
+                    + UiFormatter.formatParkedTriggers(env) + "），请重启后再试。");
             showSnackbar(R.string.hint_root_blocked_parked);
             return;
         }
@@ -1000,28 +1331,39 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void startExploitNow() {
-        if (busy) {
+        if (isBusy()) {
             return;
         }
-        busy = true;
+        busyOp = BUSY_EXPLOIT;
         updateButtons();
         appendLog("=== 立即获取 Root ===");
         worker.execute(() -> ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
             @Override
             public void onLog(String line) {
-                main.post(() -> appendLog(line));
+                appendLog(line);
+            }
+
+            @Override
+            public void onPayload(String line) {
+                AppLog.addPayload(line);
             }
 
             @Override
             public void onDone(boolean success, String message) {
                 postUi(() -> {
-                    appendLog((success ? "[+] " : "[-] ") + message);
+                    UiFormatter.ResultSummary summary = UiFormatter.formatLastResult(message);
+                    String concise = summary.isEmpty() ? message : summary.text;
+                    appendLog((success ? "[+] " : "[-] ") + concise);
+                    if (message != null && !message.isEmpty() && !message.equals(concise)) {
+                        AppLog.add("debug", "原始结果：" + message);
+                    }
                     AppState.setLastResult(MainActivity.this, message);
-                    AppState.saveLastLog(MainActivity.this, log.toString());
-                    busy = false;
+                    AppLog.flush(MainActivity.this);
+                    busyOp = BUSY_NONE;
                     env = null;
                     envLoaded = false;
                     rootCheck = null;
+                    renderLastResult();
                     updateRootUi();
                     updateButtons();
                     refreshStatus();
@@ -1030,20 +1372,25 @@ public final class MainActivity extends AppCompatActivity {
         }));
     }
 
-    private void copyLog() {
+    private void copyTextToClipboard(String label, String text) {
         ClipboardManager clipboard =
                 (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
-            clipboard.setPrimaryClip(ClipData.newPlainText(
-                    getString(R.string.app_name), log.toString()));
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text));
         }
+    }
+
+    private void copyLog() {
+        copyTextToClipboard(getString(R.string.app_name), AppLog.snapshot(this));
         showSnackbar(R.string.log_copied);
     }
 
     private void clearLog() {
-        log.setLength(0);
-        logView.setText("");
-        AppState.saveLastLog(this, "");
+        AppLog.clear(this);
+        if (logAdapter != null) {
+            logAdapter.clear();
+        }
+        updateLogEmptyState();
         showSnackbar(R.string.log_cleared);
     }
 
@@ -1143,21 +1490,10 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void appendLog(String text) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post(() -> appendLog(text));
+        if (text == null || text.isEmpty()) {
             return;
         }
-        if (text == null || text.isEmpty() || logView == null) {
-            return;
-        }
-        log.append(text).append('\n');
-        if (log.length() > 24000) {
-            log.delete(0, log.length() - 20000);
-        }
-        logView.setText(log.toString());
-        if (!logInitializing) {
-            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
-        }
+        AppLog.add(null, text);
     }
 
     private void postUi(Runnable action) {
@@ -1188,11 +1524,14 @@ public final class MainActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_LOG_PAGE, logPageShown);
+        outState.putBoolean(STATE_LOG_SHOW_ALL, logShowAll);
     }
 
     @Override
     protected void onDestroy() {
         main.removeCallbacks(runningPoll);
+        AppLog.detach(appLogListener);
+        AppLog.flush(this);
         try {
             Shizuku.removeBinderReceivedListener(binderReceived);
             Shizuku.removeBinderDeadListener(binderDead);

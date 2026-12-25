@@ -24,11 +24,11 @@ public final class AutoRootService extends Service {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final StringBuilder log = new StringBuilder();
 
     @Override
     public void onCreate() {
         super.onCreate();
+        AppLog.init(this);
         createChannel();
     }
 
@@ -53,10 +53,12 @@ public final class AutoRootService extends Service {
 
     private void runAuto() {
         try {
+            addLog("开始：等待设备解锁并进入系统");
             if (!waitForUnlock()) {
                 finish(false, "等待用户解锁超时，本次开机自动 root 取消。");
                 return;
             }
+            addLog("设备已解锁");
             try {
                 Thread.sleep(2000);
             } catch (InterruptedException e) {
@@ -74,16 +76,17 @@ public final class AutoRootService extends Service {
             String last = AppState.prefs(this).getString(AppState.KEY_LAST_BOOT, "");
             if (bootId.equals(last)) {
                 Log.i(TAG, "auto root already attempted for boot " + bootId);
+                AppLog.add("auto", "本次开机已处理过自动 root，跳过");
                 stopForegroundCompat();
                 stopSelf();
                 return;
             }
             AppState.prefs(this).edit()
                     .putString(AppState.KEY_LAST_BOOT, bootId)
-                    .putString(AppState.KEY_LAST_LOG, "")
                     .apply();
-            addLog("[auto] boot=" + bootId);
-            addLog("[auto] 开始自动 root（等待 exploit 完成）...");
+            AppLog.reset(this);
+            addLog("boot=" + bootId);
+            addLog("设备已解锁，开始自动 root（等待 exploit 完成）...");
             updateNotification("正在运行 CVE-2026-98260 exploit...");
 
             for (int attempt = 1; attempt <= 3; attempt++) {
@@ -92,7 +95,12 @@ public final class AutoRootService extends Service {
                 ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
                     @Override
                     public void onLog(String line) {
-                        addLog(line);
+                        AppLog.add(null, line);
+                    }
+
+                    @Override
+                    public void onPayload(String line) {
+                        AppLog.addPayload(line);
                     }
 
                     @Override
@@ -105,8 +113,7 @@ public final class AutoRootService extends Service {
                     finish(ok[0], result[0]);
                     return;
                 }
-                addLog("[auto] 预检未完成，15 秒后重试（" + (attempt + 1) + "/3）："
-                        + result[0]);
+                addLog("预检未完成，15 秒后重试（" + (attempt + 1) + "/3）：" + result[0]);
                 try {
                     Thread.sleep(15000);
                 } catch (InterruptedException e) {
@@ -146,21 +153,22 @@ public final class AutoRootService extends Service {
     }
 
     private void addLog(String line) {
-        synchronized (log) {
-            log.append(line).append('\n');
-            AppState.saveLastLog(this, log.toString());
-        }
-        Log.i(TAG, line);
+        AppLog.add("auto", line);
     }
 
     private void finish(boolean success, String message) {
-        addLog((success ? "[+] " : "[-] ") + message);
+        UiFormatter.ResultSummary summary = UiFormatter.formatLastResult(message);
+        String concise = summary.isEmpty() ? message : summary.text;
+        addLog((success ? "[+] " : "[-] ") + concise);
+        if (message != null && !message.isEmpty() && !message.equals(concise)) {
+            AppLog.add("debug", "自动任务原始结果：" + message);
+        }
         if (success) {
             AppState.markRootLoadedThisBoot(this);
         }
         AppState.setLastResult(this, message);
-        AppState.saveLastLog(this, log.toString());
-        updateNotification((success ? "成功: " : "失败: ") + message);
+        AppLog.flush(this);
+        updateNotification(UiFormatter.formatNotificationText(success, message));
         stopForegroundCompat();
         stopSelf();
         running.set(false);
@@ -218,6 +226,7 @@ public final class AutoRootService extends Service {
     @Override
     public void onDestroy() {
         worker.shutdownNow();
+        AppLog.flush(this);
         super.onDestroy();
     }
 }
