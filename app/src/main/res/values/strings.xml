@@ -156,6 +156,7 @@
     <string name="hint_channel_removed">ADB 启动通道已删除</string>
     <string name="hint_channel_remove_failed">删除 ADB 启动通道失败：请确认当前已有 root 且已授予 Breacher root 权限</string>
     <string name="hint_su_manager_open_failed">无法打开 SU 管理器</string>
+    <string name="hint_su_manager_opened">已打开 SU 管理器</string>
 
     <string name="guide_shizuku_title">需要启动 Shizuku</string>
     <string name="guide_shizuku_message">请启动 Shizuku 并授权本应用，然后返回重试。</string>
@@ -164,6 +165,9 @@
 
     <string name="dialog_su_missing_title">未检测到 SU 管理器</string>
     <string name="dialog_su_missing_message">未安装 KernelSU、BakaSU（ReSukiSU）等 SU 管理器时，exploit 最后一步会失败并可能留下 parked 进程，本次开机将无法再次尝试，严重时可能内核 panic。\n\n建议先安装受支持的 SU 管理器。</string>
+    <string name="dialog_su_required_title">未检测到所需的 SU 管理器</string>
+    <string name="dialog_su_required_message">当前偏移配置默认使用 %1$s（%2$s），但也可通过环境变量改用已安装的任意支持 late-load 的 KernelSU 系 SU 管理器（KernelSU / KernelSU Next / SukiSU Ultra / MKSU / BakaSU / ReSukiSU）。\n\n未检测到任何可用管理器时，exploit 最后一步 ksud late-load 会失败并可能留下 parked 进程，本次开机将无法再次尝试，严重时可能内核 panic。\n\n当前已检测到：%3$s。\n\n建议先安装上述管理器之一后再试；如已手动放置 ksud 可仍要继续。</string>
+    <string name="dialog_su_required_message_generic">当前偏移配置的 payload 需要通过 ksud late-load 加载，需要 %1$s（KernelSU / KernelSU Next / SukiSU Ultra / MKSU / BakaSU / ReSukiSU 等）。\n\n未检测到任何可用管理器时，exploit 最后一步会失败并可能留下 parked 进程，本次开机将无法再次尝试，严重时可能内核 panic。\n\n当前已检测到：%2$s。\n\n建议先安装上述管理器之一后再试；如已手动放置 ksud 可仍要继续。</string>
 
     <string name="dialog_install_title">安装 ADB 启动通道</string>
     <string name="dialog_install_message">安装后重启仍可通过本机 ADB 通道获取 Root，无需 Shizuku；开机自动恢复 Root 也依赖此通道。\n\n需要 SU 管理器授予 Breacher root 权限。</string>

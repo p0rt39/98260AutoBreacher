@@ -21,13 +21,37 @@ CVE-2026-98260 的内核偏移常量是在编译期写入 payload 的（上游 `
 ```
 app/src/main/
 ├── assets/profiles/
+│   ├── aurora.json
+│   ├── flourite.json
+│   ├── hongkong-os4036.json
+│   ├── hongkong.json
+│   ├── iolite.json
+│   ├── lapis-hyperos4.json
+│   ├── lapis.json
+│   ├── lhasa.json
 │   ├── pudding.json
 │   ├── pudding-global.json
-│   └── xuanyuan.json
+│   ├── rothko-hyperos4.json
+│   ├── rothko.json
+│   ├── xuanyuan.json
+│   ├── zorn-eea.json
+│   └── zorn.json
 ├── jniLibs/arm64-v8a/
 │   ├── libtimer.so                      # xuanyuan
+│   ├── libtimer_aurora.so               # aurora (6.1.157 / HyperOS 3)
+│   ├── libtimer_flourite.so             # flourite (6.1.138 / HyperOS 3)
+│   ├── libtimer_hongkong.so             # hongkong (6.18.21 g284297031c53)
+│   ├── libtimer_hongkong_os4036.so      # hongkong-os4036 (6.18.21 g805aa6adea19 abogki576585092)
+│   ├── libtimer_iolite.so               # iolite (6.6.118 / HyperOS 3)
+│   ├── libtimer_lapis.so                # lapis (6.1.138 / HyperOS 3)
+│   ├── libtimer_lapis_hyperos4.so       # lapis-hyperos4 (6.1.157)
+│   ├── libtimer_lhasa.so                # lhasa (6.18.21 g805aa6adea19 abogki565292102)
 │   ├── libtimer_pudding.so              # pudding
-│   └── libtimer_pudding_global.so       # pudding-global
+│   ├── libtimer_pudding_global.so       # pudding-global
+│   ├── libtimer_rothko.so               # rothko (6.1.138 / HyperOS 3)
+│   ├── libtimer_rothko_hyperos4.so      # rothko-hyperos4 (6.1.162 / HyperOS 4)
+│   ├── libtimer_zorn.so                 # zorn (6.1.157 China)
+│   └── libtimer_zorn_eea.so             # zorn-eea (6.1.157 EEA shared kernel)
 └── java/com/cve98260/autobreacher/
     ├── DeviceProfiles.java
     └── ExploitRunner.java
@@ -145,6 +169,14 @@ app/src/main/
 - `ksu_kmi`
 - `ksu_package`
 
+  `ksu_package` 与 `ksu_kmi` 必须与编译 payload 时 `offsets.h` 中的 `KSU_PACKAGE` / `KSU_KMI`
+  一致，作为 payload 的默认值执行 `ksud late-load --kmi <ksu_kmi> --package-name <ksu_package>`。
+  运行时 App 可通过环境变量 `AUTOBREACHER_KSU_PACKAGE` / `AUTOBREACHER_KSU_KMI` 覆盖这两个值
+  （payload 脚本用 `${VAR:-默认值}` 展开）：优先使用配置默认包，未安装时自动选择已安装的
+  KernelSU 系管理器（KernelSU / KernelSU Next / SukiSU Ultra / MKSU / BakaSU / ReSukiSU 或自带
+  `libksud.so` 的包）。完全没有可用的 KernelSU 系管理器时预检会阻止执行（手动路径可确认后继续；
+  自动 root 直接中止），且不消耗本次开机尝试机会。`offsets` 其余字段仍不会传给 payload。
+
 必填的十六进制字段（使用 `Long.parseUnsignedLong` 解析，允许 64 位无符号值）：
 
 - `static_timer_site`
@@ -173,6 +205,18 @@ app/src/main/
 
 - 如果 `match.kernels` 非空，`offsets.kernel` 必须等于 `match.kernels` 中的某一项。
 - 允许存在额外的 `offsets` 字段（例如未来新增的可选宏），它们会被保留但不参与当前校验。
+  `pudding`/`xuanyuan` 等 6.6+/6.12 内核使用默认的 `struct cred` 布局（`caps` 在
+  `0x30`、`security` 在 `0x80`、`user/user_ns/ucounts/group` 在 `0x88/0x90/0x98/0xa0`）；
+  6.1 内核家族（如 `rothko`）布局不同（4 字节 `usage`，`uid` 在 `0x4`，`caps` 在 `0x28`，
+  `security` 在 `0x78`），其 `offsets.h` 必须覆盖 `CRED_CAP_OFF`、`CRED_SECURITY_OFF`、
+  `CRED_USER_OFF`、`CRED_USER_NS_OFF`、`CRED_UCOUNTS_OFF`、`CRED_GROUP_OFF` 宏，
+  JSON 中也建议记录对应的 `cred_*_off` 字段便于人工核对。
+  6.18（android17）内核除沿用 6.6+/6.12 的 `cred` 布局外，`trace_event_raw_kmem_cache_alloc`
+  结构在 `ptr` 与 `bytes_req` 之间多了 `__data_loc name`，因此 `offsets.h` 必须定义
+  `ALLOC_REQ_OFF 0x18`（6.18 之前为默认 `0x10`）；其 `k_itimer` 为 `0x180`（order-1 slab 共
+  21 个对象）、`task_struct` 申请 `0x1680`、`selinux_blob_off` 为 `0x10`（landlock 先注册
+  cred blob）。6.18.21 的 `mm_page_alloc` / `mm_page_free` 事件 id 为 320 / 318（`free` 小于
+  `alloc`），payload 的页面类型探测按多个 pfn 投票并在可读时以 tracefs 中的事件 id 为准。
 - `offsets` 仅在应用层做格式与一致性校验，不会传给 payload；务必保持与编译 payload
   时使用的 `offsets.h` 一致。
 
@@ -188,6 +232,21 @@ app/src/main/
   - `status` 不是 `verified` 时额外输出 `[!] 该偏移配置尚未实机验证：...`。
 - 启动 exploit 与 `installChannel()` 都会复制所选配置对应的 `payload`；不再硬编码
   `libtimer.so`。
+- `ExploitRunner.runOnceInternal` 在 precheck/占用尝试锁之前等待系统开机稳定，避免开机
+  后台任务（BOOT_COMPLETED 广播、新进程启动、低内存回收）的 order-0 分配把释放出来的
+  受害者 order-1 slab 页提前拆分：
+  - 至少等到开机 `SystemClock.elapsedRealtime() >= 120s`，且 1 分钟 loadavg 不高于
+    `max(4, CPU 核数)`；loadavg 始终偏高时最多额外等待 60 秒（开机 180 秒后必然继续）。
+    普通 App UID 在新版 Android 上读取 `/proc/loadavg` 会被 SELinux 拒绝（`Permission
+    denied`），因此直接读取失败时经已就绪的 shell 通道（Shizuku/ADB）读取，每 5 秒最多
+    查询一次；两者都失败时按未知处理，仅以 120 秒 uptime 为门槛；
+  - 等待期间日志约每 15 秒输出 `[wait] 等待系统开机稳定：...`，进入执行时输出
+    `[+] 系统启动已稳定（...）`；自动 root 与手动点击“立即获取 Root”都会经过此等待；
+  - 等待期间被中断时返回“已中断等待系统开机稳定”，不消耗本次开机的尝试机会。
+- 启动命令通过 `AUTOBREACHER_APP_CLAIMED=1` 通知 payload：App 已在同一条 shell 命令中
+  原子创建了 `fake.<boot_id>.lock`。payload 的 `claim_single_exploit_attempt()` 在该
+  环境变量为 `1` 且锁文件存在时接受该锁，否则仍按手动运行路径用 `O_EXCL` 自行创建锁，
+  防止同一开机重复执行。
 - 底部导航新增独立的“偏移配置”页面（与“日志”并列）：
   - **当前匹配**：显示当前选择结果（已验证 / 未实机验证 / 未匹配 / 配置冲突 / payload 缺失）、配置 ID、payload、验证状态、匹配条件、评分、备注及配置加载错误；
   - **偏移常量**：列出当前选中配置的全部 `offsets` 键值；
@@ -208,7 +267,7 @@ app/src/main/
 
 2. **准备偏移并编译 payload**
 
-   在上游源码仓库（本工作区同级目录 `../CVE-2026-98260`）中新增
+   在上游源码仓库（[Dream-Rainy/CVE-2026-98260](https://github.com/Dream-Rainy/CVE-2026-98260)）中新增
    `src/devices/<device-dir>/offsets.h`，参照已有设备头文件填写所有偏移宏，然后用
    NDK r29 的 clang 编译（与上游 `build.ps1` 参数一致）：
 
@@ -271,5 +330,9 @@ app/src/main/
   自有设备上完成只读检查。
 - 单次开机只有一次 exploit 尝试机会；匹配失败不会消耗该机会，但一旦启动 payload，
   尝试锁即写入，失败后需重启设备。
+- `ksu_package` 是默认使用的 SU 管理器包名（例如 `me.weishu.kernelsu` 或
+  `com.resukisu.resukisu`）；设备装了其它 KernelSU 系管理器时 App 会自动改用已安装的包并通过
+  `AUTOBREACHER_KSU_PACKAGE` 覆盖。所选管理器的 `libksud.so` 必须支持 `late-load` 且内置 ko
+  覆盖 `ksu_kmi`，否则会失败并留下 parked 进程。
 - 当前未实现 payload 的哈希校验；如果并行构建/替换了 `libtimer*.so`，请重新确认
   其与对应 `offsets.h` 一致。

@@ -60,6 +60,7 @@ public final class MainActivity extends AppCompatActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean started;
+    private boolean allowMissingSuOnce;
     private static boolean sessionHeaderLogged;
     private String lastStatusLog;
 
@@ -466,7 +467,13 @@ public final class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        rootBtn.setOnClickListener(v -> runRootNow());
+        rootBtn.setOnClickListener(v -> {
+            if (isSuRootLoaded()) {
+                openSuManager(env.suManagerPackage);
+            } else {
+                runRootNow();
+            }
+        });
         rebootBtn.setOnClickListener(v -> confirmReboot());
         installBtn.setOnClickListener(v -> runInstallChannel());
         removeChannelBtn.setOnClickListener(v -> runRemoveChannel());
@@ -894,13 +901,17 @@ public final class MainActivity extends AppCompatActivity {
         autoShizukuSwitch.setEnabled(canAct);
         rebootBtn.setEnabled(ShizukuHelper.isReady()
                 || (env != null && (env.ksuLoaded || env.channelReady)));
-        rootBtn.setEnabled(canAct && !pendingShizukuRun && envLoaded && env != null && !blocked);
+        boolean suRootLoaded = isSuRootLoaded();
+        rootBtn.setEnabled(canAct && !pendingShizukuRun && envLoaded && env != null
+                && (suRootLoaded || !blocked));
         if (exploitRunningNow) {
             rootBtn.setText(R.string.action_running);
         } else if (pendingShizukuRun) {
             rootBtn.setText(R.string.action_waiting_shizuku);
         } else if (!envLoaded || env == null) {
             rootBtn.setText(R.string.action_checking);
+        } else if (suRootLoaded) {
+            rootBtn.setText(R.string.action_open_su_manager);
         } else if (blocked) {
             rootBtn.setText(env.ksuLoaded
                     ? R.string.action_root_disabled_loaded
@@ -1326,6 +1337,26 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isSuRootLoaded() {
+        return envLoaded && env != null && env.ksuLoaded
+                && env.rootSource == EnvironmentChecker.Status.ROOT_SU;
+    }
+
+    private void openSuManager(String suPkg) {
+        String pkg = suPkg == null || suPkg.isEmpty()
+                ? (env != null ? env.suManagerPackage : "") : suPkg;
+        if (EnvironmentChecker.openSuManager(this, pkg)) {
+            String name = pkg == null || pkg.isEmpty()
+                    ? null : EnvironmentChecker.suManagerName(pkg);
+            appendLog("已打开 SU 管理器"
+                    + (name == null || name.isEmpty() ? "" : "（" + name + "）") + "。");
+            showSnackbar(R.string.hint_su_manager_opened);
+        } else {
+            appendLog("[-] 未找到可用的 SU 管理器。");
+            showSnackbar(R.string.hint_su_manager_open_failed);
+        }
+    }
+
     private boolean isChannelReadyNow() {
         if (env != null) {
             return env.channelReady;
@@ -1363,6 +1394,33 @@ public final class MainActivity extends AppCompatActivity {
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_continue_anyway, (dialog, which) -> {
                     appendLog("[!] 用户选择在未安装 SU 管理器的情况下继续。");
+                    allowMissingSuOnce = true;
+                    startExploitNow();
+                })
+                .show();
+    }
+
+    private void showRequiredSuMissingDialog(String managerName, String pkg,
+                                             String installedSummary) {
+        String installed = installedSummary == null || installedSummary.isEmpty()
+                ? getString(R.string.state_not_installed) : installedSummary;
+        String message;
+        if (pkg == null || pkg.isEmpty()) {
+            message = getString(R.string.dialog_su_required_message_generic,
+                    managerName, installed);
+        } else {
+            message = getString(R.string.dialog_su_required_message,
+                    managerName, pkg, installed);
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.dialog_su_required_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_continue_anyway, (dialog, which) -> {
+                    appendLog("[!] 用户选择在缺少可用 KernelSU 系 SU 管理器（" + managerName
+                            + (pkg == null || pkg.isEmpty() ? "" : " / " + pkg)
+                            + "）的情况下继续。");
+                    allowMissingSuOnce = true;
                     startExploitNow();
                 })
                 .show();
@@ -1420,12 +1478,33 @@ public final class MainActivity extends AppCompatActivity {
                     updateButtons();
                     return;
                 }
+                if (st.profileMatched && !st.lateLoadSuAvailable) {
+                    String requiredDesc = st.requiredSuPackage.isEmpty()
+                            ? "" : "（配置默认 " + st.requiredSuManagerName + " / "
+                            + st.requiredSuPackage + "）";
+                    appendLog("[!] 当前偏移配置 " + st.profileId
+                            + " 的 payload 需要通过 ksud late-load 加载，但未检测到可用的 KernelSU 系 SU 管理器"
+                            + requiredDesc + "；当前已检测到：" + st.suManagerSummary + "。");
+                    busyOp = BUSY_NONE;
+                    updateButtons();
+                    showRequiredSuMissingDialog(
+                            st.requiredSuPackage.isEmpty()
+                                    ? "KernelSU 系 SU 管理器" : st.requiredSuManagerName,
+                            st.requiredSuPackage, st.suManagerSummary);
+                    return;
+                }
                 if (!st.suManagerInstalled) {
                     appendLog("[!] 未检测到 KernelSU / BakaSU 等 SU 管理器。");
                     busyOp = BUSY_NONE;
                     updateButtons();
                     showSuManagerMissingDialog();
                     return;
+                }
+                if (st.profileMatched && !st.requiredSuPackage.isEmpty()
+                        && !st.requiredSuPackage.equals(st.selectedSuPackage)) {
+                    appendLog("[+] 将使用已安装的 SU 管理器 " + st.selectedSuManagerName
+                            + "（" + st.selectedSuPackage + "）替代配置默认 "
+                            + st.requiredSuPackage + "。");
                 }
                 appendLog("[+] 环境复检通过：未获取 Root、本次开机未尝试 exploit、通道可用、SU 管理器："
                         + st.suManagerSummary);
@@ -1625,7 +1704,9 @@ public final class MainActivity extends AppCompatActivity {
         busyOp = BUSY_EXPLOIT;
         updateButtons();
         appendLog("=== 立即获取 Root ===");
-        worker.execute(() -> ExploitRunner.runOnce(this, new ExploitRunner.Listener() {
+        final boolean allowMissingSu = allowMissingSuOnce;
+        allowMissingSuOnce = false;
+        worker.execute(() -> ExploitRunner.runOnce(this, allowMissingSu, new ExploitRunner.Listener() {
             @Override
             public void onLog(String line) {
                 appendLog(line);

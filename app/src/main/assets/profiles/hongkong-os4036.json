@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "hongkong-os4036",
+  "name": "Xiaomi 18 Pro / 18 Pro Max (hongkong / madrid, HyperOS 4 OS4.0.36)",
+  "status": "unverified",
+  "notes": "From the Chillets Lab profile conf/6.18.21-android17-5-g805aa6adea19-abogki576585092-4k.conf (Xiaomi 18 Pro OS4.0.36.0.XFRCNXM; the conf lists hongkong/madrid for this payload; QEMU-verified F1-F11). Different abogki suffix from the lhasa g805aa6adea19 build, so do not cross-load. 6.18 uses alloc_req_off=0x18 and selinux_blob_off=0x10; page-event ids on 6.18.21 are alloc=320 / free=318. Not verified on real hardware; run read-only checks first.",
+  "payload": "libtimer_hongkong_os4036.so",
+  "match": {
+    "kernels": [
+      "6.18.21-android17-5-g805aa6adea19-abogki576585092-4k"
+    ],
+    "devices": [
+      "hongkong",
+      "madrid"
+    ]
+  },
+  "offsets": {
+    "device_name": "hongkong-os4036",
+    "kernel": "6.18.21-android17-5-g805aa6adea19-abogki576585092-4k",
+    "static_timer_site": "0xffffffc0802111a0",
+    "timer_site_low21": "0x111a0",
+    "copy_process_low21": "0xf4c10",
+    "task_alloc_bytes": "0x1680",
+    "timer_alloc": "0x180",
+    "timer_slab_objs": "0x15",
+    "timer_node_off": "0xe0",
+    "fake_cred_off": "0x18",
+    "cred_req": "0xb8",
+    "cred_alloc": "0xc0",
+    "cred_uid_off": "0x8",
+    "cred_cap_off": "0x30",
+    "cred_security_off": "0x80",
+    "cred_user_off": "0x88",
+    "cred_user_ns_off": "0x90",
+    "cred_ucounts_off": "0x98",
+    "cred_group_off": "0xa0",
+    "selinux_state_static": "0xffffffc082918630",
+    "panic_on_warn_static": "0xffffffc08266bf10",
+    "off_task_cred": "0x908",
+    "fullcap": "0x1ffffffffff",
+    "root_user_static": "0xffffffc082691388",
+    "init_user_ns_static": "0xffffffc0826910d8",
+    "init_ucounts_static": "0xffffffc082692f08",
+    "init_groups_static": "0xffffffc082692a48",
+    "selinux_blob_off": "0x10",
+    "selinux_sid_kernel": "0x1",
+    "alloc_req_off": "0x18",
+    "ksu_kmi": "android17-6.18",
+    "ksu_package": "me.weishu.kernelsu"
+  }
+}

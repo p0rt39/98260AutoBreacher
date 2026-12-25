@@ -2,6 +2,7 @@ package com.cve98260.autobreacher;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 
 import java.io.BufferedReader;
@@ -33,6 +34,20 @@ final class EnvironmentChecker {
             {"Magisk Alpha", "io.github.vvb2060.magisk"},
     };
 
+    /**
+     * KernelSU-family managers whose ksud supports `late-load` and bundles
+     * libksud.so. The payload can use any of these via AUTOBREACHER_KSU_PACKAGE.
+     * APatch / SKRoot / Magisk are deliberately excluded: they do not load a
+     * kernel module through ksud late-load.
+     */
+    static final String[][] LATE_LOAD_MANAGERS = {
+            {"KernelSU", "me.weishu.kernelsu"},
+            {"BakaSU / ReSukiSU", "com.resukisu.resukisu"},
+            {"KernelSU Next", "com.rifsxd.ksunext"},
+            {"SukiSU Ultra", "com.sukisu.ultra"},
+            {"MKSU", "io.github.a13e300.mksu"},
+    };
+
     static final class Status {
         static final int ROOT_NONE = 0;
         static final int ROOT_KSU = 1;
@@ -56,6 +71,14 @@ final class EnvironmentChecker {
         boolean suManagerInstalled;
         String suManagerSummary = "";
         String suManagerPackage = "";
+        boolean profileMatched;
+        String profileId = "";
+        String requiredSuPackage = "";
+        String requiredSuManagerName = "";
+        boolean requiredSuManagerInstalled;
+        boolean lateLoadSuAvailable;
+        String selectedSuPackage = "";
+        String selectedSuManagerName = "";
         boolean shizukuAlive;
         boolean shizukuGranted;
         boolean shizukuReady;
@@ -142,9 +165,10 @@ final class EnvironmentChecker {
     /**
      * Runs under the shell user (Shizuku or the local ADB channel). The lock
      * file {@code <REMOTE_DIR>/fake.<boot_id>.lock} is created by the app's
-     * launch step before the unmodified upstream payload starts; the payload
-     * itself has no single-attempt guard, so the probe relies on this file,
-     * a live timer process, and the payload's terminal log lines.
+     * launch step before the payload starts; newer payloads enforce the same
+     * guard and accept the app-created lock via AUTOBREACHER_APP_CLAIMED. The
+     * probe relies on this file, a live timer process, and the payload's
+     * terminal log lines.
      */
     static final String PROBE_COMMAND =
             "export PATH=/system/bin:/system/xbin:/sbin:$PATH; "
@@ -265,6 +289,32 @@ final class EnvironmentChecker {
             st.suManagerPackage = managers.get(0)[1];
         } else {
             st.suManagerSummary = "未安装";
+        }
+
+        // Each payload has a default SU manager package compiled in
+        // (KSU_PACKAGE). At runtime the app may pass any installed
+        // late-load-capable KernelSU-family manager via the environment, so
+        // require one of those rather than exactly the compiled package.
+        DeviceProfiles.Selection selection = DeviceProfiles.select(ctx);
+        st.requiredSuManagerInstalled = true;
+        if (selection.isReady() && selection.profile != null) {
+            st.profileMatched = true;
+            st.profileId = selection.profile.id;
+            String required = selection.profile.offset("ksu_package");
+            if (required != null) {
+                required = required.trim();
+            }
+            if (required != null && !required.isEmpty()) {
+                st.requiredSuPackage = required;
+                st.requiredSuManagerName = suManagerName(required);
+                st.requiredSuManagerInstalled = isSuPackageInstalled(ctx, required);
+            }
+        }
+        String[] lateLoad = selectLateLoadManager(ctx, st.requiredSuPackage);
+        if (lateLoad != null) {
+            st.lateLoadSuAvailable = true;
+            st.selectedSuManagerName = lateLoad[0];
+            st.selectedSuPackage = lateLoad[1];
         }
 
         st.shizukuAlive = ShizukuHelper.isBinderAlive();
@@ -461,6 +511,88 @@ final class EnvironmentChecker {
             }
         }
         return found;
+    }
+
+    static boolean isSuPackageInstalled(Context ctx, String pkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        try {
+            return ctx.getPackageManager().getPackageInfo(pkg, 0) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    static List<String[]> installedLateLoadManagers(Context ctx) {
+        List<String[]> found = new ArrayList<>();
+        PackageManager pm = ctx.getPackageManager();
+        for (String[] manager : LATE_LOAD_MANAGERS) {
+            try {
+                if (pm.getPackageInfo(manager[1], 0) != null) {
+                    found.add(manager);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return found;
+    }
+
+    private static boolean hasLibKsud(Context ctx, String pkg) {
+        try {
+            ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(pkg, 0);
+            if (ai == null || ai.nativeLibraryDir == null) {
+                return false;
+            }
+            return new File(ai.nativeLibraryDir, "libksud.so").isFile();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Picks the SU manager package to pass to the payload: the profile's
+     * compiled default if installed, otherwise any installed KernelSU-family
+     * manager, otherwise any installed package that ships libksud.so.
+     * Returns {displayName, packageName} or null.
+     */
+    static String[] selectLateLoadManager(Context ctx, String preferredPkg) {
+        List<String[]> known = installedLateLoadManagers(ctx);
+        if (preferredPkg != null && !preferredPkg.isEmpty()) {
+            for (String[] manager : known) {
+                if (manager[1].equals(preferredPkg)) {
+                    return manager;
+                }
+            }
+            if (isSuPackageInstalled(ctx, preferredPkg) && hasLibKsud(ctx, preferredPkg)) {
+                return new String[]{preferredPkg, preferredPkg};
+            }
+        }
+        if (!known.isEmpty()) {
+            return known.get(0);
+        }
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (ApplicationInfo ai : apps) {
+                if (ai == null || ai.packageName == null || ai.nativeLibraryDir == null) {
+                    continue;
+                }
+                if (new File(ai.nativeLibraryDir, "libksud.so").isFile()) {
+                    String label = ai.packageName;
+                    try {
+                        CharSequence cs = pm.getApplicationLabel(ai);
+                        if (cs != null && cs.length() > 0) {
+                            label = cs.toString();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return new String[]{label, ai.packageName};
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     static String suManagerName(String pkg) {

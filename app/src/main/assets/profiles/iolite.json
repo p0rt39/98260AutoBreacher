@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "id": "iolite",
+  "name": "Redmi Note 17 Pro 5G (iolite, HyperOS 3)",
+  "status": "unverified",
+  "notes": "From the Chillets Lab profile conf/6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k.conf (OS3.0.314.0.WDQCNXM; QEMU-verified F1-F11). 6.6-family 8-byte cred usage layout. Not verified on real hardware; run read-only checks (timer ids / timer leak) before trusting a write.",
+  "payload": "libtimer_iolite.so",
+  "match": {
+    "kernels": [
+      "6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k"
+    ],
+    "devices": [
+      "iolite"
+    ]
+  },
+  "offsets": {
+    "device_name": "iolite",
+    "kernel": "6.6.118-android15-8-gb9cc6ec16bc8-abogki536571621-4k",
+    "static_timer_site": "0xffffffc080195d94",
+    "timer_site_low21": "0x195d94",
+    "copy_process_low21": "0xab93c",
+    "task_alloc_bytes": "0x12c0",
+    "timer_alloc": "0x108",
+    "timer_slab_objs": "0x1f",
+    "timer_node_off": "0x78",
+    "fake_cred_off": "0x18",
+    "cred_req": "0xb8",
+    "cred_alloc": "0xc0",
+    "cred_uid_off": "0x8",
+    "cred_cap_off": "0x30",
+    "cred_security_off": "0x80",
+    "cred_user_off": "0x88",
+    "cred_user_ns_off": "0x90",
+    "cred_ucounts_off": "0x98",
+    "cred_group_off": "0xa0",
+    "selinux_state_static": "0xffffffc08237a378",
+    "panic_on_warn_static": "0xffffffc08212ae0c",
+    "off_task_cred": "0x820",
+    "fullcap": "0x1ffffffffff",
+    "root_user_static": "0xffffffc08214f220",
+    "init_user_ns_static": "0xffffffc08214ef90",
+    "init_ucounts_static": "0xffffffc082150cf0",
+    "init_groups_static": "0xffffffc082150780",
+    "selinux_blob_off": "0x0",
+    "selinux_sid_kernel": "0x1",
+    "alloc_req_off": "0x10",
+    "ksu_kmi": "android15-6.6",
+    "ksu_package": "me.weishu.kernelsu"
+  }
+}
