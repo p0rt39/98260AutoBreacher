@@ -152,8 +152,10 @@ final class AppState {
     }
 
     static void saveLastLog(Context ctx, String log) {
-        if (log.length() > 16000) {
-            log = log.substring(log.length() - 16000);
+        if (log.length() > 64000) {
+            int cut = log.length() - 48000;
+            int nl = log.indexOf('\n', cut);
+            log = nl > 0 ? log.substring(nl + 1) : log.substring(cut);
         }
         prefs(ctx).edit().putString(KEY_LAST_LOG, log).apply();
     }

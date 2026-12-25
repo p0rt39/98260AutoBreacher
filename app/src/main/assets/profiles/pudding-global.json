@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "pudding-global",
+  "name": "Xiaomi 17 (国际版 / HyperOS 4.0.1.0.XPCMIXM.D01)",
+  "status": "unverified",
+  "notes": "Upstream pudding-global profile, derived statically from the international ROM boot.img. Not verified on hardware; run a read-only check (timer ids / timer leak) before trusting a write.",
+  "payload": "libtimer_pudding_global.so",
+  "match": {
+    "kernels": [
+      "6.12.69-android16-6-g0a1dc0413ec7-ab16271006-4k"
+    ],
+    "devices": [
+      "pudding"
+    ]
+  },
+  "offsets": {
+    "device_name": "pudding-global",
+    "kernel": "6.12.69-android16-6-g0a1dc0413ec7-ab16271006-4k",
+    "static_timer_site": "0xffffffc08035477c",
+    "timer_site_low21": "0x15477c",
+    "copy_process_low21": "0xf42d8",
+    "task_alloc_bytes": "0x1840",
+    "timer_alloc": "0x100",
+    "timer_slab_objs": "0x20",
+    "timer_node_off": "0x78",
+    "fake_cred_off": "0x0",
+    "cred_req": "0xb8",
+    "cred_alloc": "0xc0",
+    "selinux_state_static": "0xffffffc082888890",
+    "panic_on_warn_static": "0xffffffc0825dade0",
+    "off_task_cred": "0x900",
+    "cred_uid_off": "0x8",
+    "fullcap": "0x1ffffffffff",
+    "root_user_static": "0xffffffc082602170",
+    "init_user_ns_static": "0xffffffc082601ef8",
+    "init_ucounts_static": "0xffffffc082603b08",
+    "init_groups_static": "0xffffffc082603638",
+    "selinux_blob_off": "0x8",
+    "selinux_sid_kernel": "0x1",
+    "ksu_kmi": "android16-6.12",
+    "ksu_package": "me.weishu.kernelsu"
+  }
+}

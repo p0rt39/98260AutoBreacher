@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "pudding",
+  "name": "Xiaomi 17 (中国大陆版 / pudding)",
+  "status": "verified",
+  "notes": "Upstream pudding profile. Verified end to end on hardware (uid=0 shell and KernelSU late-load).",
+  "payload": "libtimer_pudding.so",
+  "match": {
+    "kernels": [
+      "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k"
+    ],
+    "devices": [
+      "pudding"
+    ]
+  },
+  "offsets": {
+    "device_name": "pudding",
+    "kernel": "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k",
+    "static_timer_site": "0xffffffc0801f9338",
+    "timer_site_low21": "0x1f9338",
+    "copy_process_low21": "0xddad0",
+    "task_alloc_bytes": "0x1840",
+    "timer_alloc": "0x100",
+    "timer_slab_objs": "0x20",
+    "timer_node_off": "0x78",
+    "fake_cred_off": "0x0",
+    "cred_req": "0xb8",
+    "cred_alloc": "0xc0",
+    "selinux_state_static": "0xffffffc0827f9ba0",
+    "panic_on_warn_static": "0xffffffc08254ade0",
+    "off_task_cred": "0x900",
+    "cred_uid_off": "0x8",
+    "fullcap": "0x1ffffffffff",
+    "root_user_static": "0xffffffc0825721f0",
+    "init_user_ns_static": "0xffffffc082571f78",
+    "init_ucounts_static": "0xffffffc082573b88",
+    "init_groups_static": "0xffffffc0825736b8",
+    "selinux_blob_off": "0x8",
+    "selinux_sid_kernel": "0x1",
+    "ksu_kmi": "android16-6.12",
+    "ksu_package": "me.weishu.kernelsu"
+  }
+}

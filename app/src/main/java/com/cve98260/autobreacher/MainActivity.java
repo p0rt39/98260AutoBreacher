@@ -106,6 +106,11 @@ public final class MainActivity extends AppCompatActivity {
     private TextView buildValue;
     private View kernelRow;
     private TextView kernelValue;
+    private View profileRow;
+    private Chip profileBadge;
+    private TextView profileValue;
+    private TextView profileDetail;
+    private DeviceProfiles.Selection profileSelection;
     private String fullBuildText = "";
     private String fullKernelText = "";
     private View rootVerifyBlock;
@@ -254,12 +259,21 @@ public final class MainActivity extends AppCompatActivity {
 
         String info = ExploitRunner.deviceInfo();
         populateDeviceInfo(info);
+        profileSelection = DeviceProfiles.select(this);
+        renderProfileInfo();
 
         if (!sessionHeaderLogged) {
             sessionHeaderLogged = true;
-            appendLog("98260 AutoBreacher / xuanyuan（boot="
+            String profileTag = profileSelection != null && profileSelection.profile != null
+                    ? profileSelection.profile.id : "未匹配配置";
+            appendLog("98260 AutoBreacher / " + profileTag + "（boot="
                     + UiFormatter.formatBootIdShort(AppState.bootId()) + "）");
             appendLog(info);
+            if (profileSelection != null) {
+                for (String err : profileSelection.configErrors) {
+                    appendLog("[!] 偏移配置错误：" + err);
+                }
+            }
         }
 
         renderLastResult();
@@ -338,6 +352,10 @@ public final class MainActivity extends AppCompatActivity {
         buildValue = findViewById(R.id.buildValue);
         kernelRow = findViewById(R.id.kernelRow);
         kernelValue = findViewById(R.id.kernelValue);
+        profileRow = findViewById(R.id.profileRow);
+        profileBadge = findViewById(R.id.profileBadge);
+        profileValue = findViewById(R.id.profileValue);
+        profileDetail = findViewById(R.id.profileDetail);
         rootVerifyBlock = findViewById(R.id.rootVerifyBlock);
         rootUidRow = findViewById(R.id.rootUidRow);
         rootSelinuxRow = findViewById(R.id.rootSelinuxRow);
@@ -447,6 +465,15 @@ public final class MainActivity extends AppCompatActivity {
             }
         });
         lastResultRow.setOnClickListener(v -> bottomNav.setSelectedItemId(R.id.nav_log));
+        profileRow.setOnClickListener(v -> {
+            if (profileSelection == null) {
+                return;
+            }
+            copyTextToClipboard(getString(R.string.info_profile_label),
+                    profileSelection.summary());
+            showSnackbar(getString(R.string.info_value_copied,
+                    getString(R.string.info_profile_label)));
+        });
 
         autoSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressAuto) {
@@ -526,6 +553,57 @@ public final class MainActivity extends AppCompatActivity {
         fullKernelText = readInfoValue(info, "kernel=");
         kernelValue.setText(fullKernelText.isEmpty()
                 ? getString(R.string.value_not_available) : fullKernelText);
+    }
+
+    private void renderProfileInfo() {
+        if (profileValue == null || profileBadge == null || profileSelection == null) {
+            return;
+        }
+        DeviceProfiles.Selection sel = profileSelection;
+        String badge;
+        int tone;
+        String value;
+        String detail = "";
+        if (sel.profile != null && sel.error == null) {
+            boolean verified = sel.profile.isVerified();
+            badge = getString(verified
+                    ? R.string.profile_badge_verified : R.string.profile_badge_unverified);
+            tone = verified ? TONE_POSITIVE : TONE_WARNING;
+            value = sel.profile.name;
+            if (!verified) {
+                detail = sel.profile.notes.isEmpty()
+                        ? getString(R.string.profile_desc_unverified)
+                        : getString(R.string.profile_desc_unverified_with_notes,
+                                sel.profile.notes);
+            } else if (sel.reasons != null && !sel.reasons.isEmpty()) {
+                detail = String.join(" · ", sel.reasons);
+            }
+        } else if (sel.profile != null) {
+            badge = getString(R.string.profile_badge_payload_missing);
+            tone = TONE_WARNING;
+            value = sel.error == null
+                    ? getString(R.string.profile_desc_unmatched) : sel.error;
+        } else if (sel.match != null) {
+            badge = getString(R.string.profile_badge_conflict);
+            tone = TONE_WARNING;
+            value = sel.error == null
+                    ? getString(R.string.profile_desc_conflict) : sel.error;
+            detail = getString(R.string.profile_desc_conflict_hint);
+        } else {
+            badge = getString(R.string.profile_badge_unmatched);
+            tone = TONE_WARNING;
+            value = sel.error == null
+                    ? getString(R.string.profile_desc_unmatched) : sel.error;
+        }
+        profileBadge.setVisibility(View.VISIBLE);
+        setBadge(profileBadge, badge, tone);
+        profileValue.setText(value);
+        if (detail.isEmpty()) {
+            profileDetail.setVisibility(View.GONE);
+        } else {
+            profileDetail.setText(detail);
+            profileDetail.setVisibility(View.VISIBLE);
+        }
     }
 
     private void renderLastResult() {

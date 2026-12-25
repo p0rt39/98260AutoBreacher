@@ -77,6 +77,16 @@ final class ShizukuHelper {
         return (Process) m.invoke(null, cmd, env, dir);
     }
 
+    /** Starts a shell command and returns the live process for streaming. */
+    static Process openProcess(String command) throws Exception {
+        if (!isReady()) {
+            throw new IllegalStateException("Shizuku 未运行或未授权");
+        }
+        return newProcess(
+                new String[]{"/system/bin/sh", "-c", command},
+                new String[0], "/data/local/tmp");
+    }
+
     static ExecResult exec(String command, long timeoutMs) {
         ExecResult result = new ExecResult();
         if (!isReady()) {

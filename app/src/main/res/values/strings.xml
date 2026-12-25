@@ -98,6 +98,17 @@
     <string name="info_device_code_label">设备代号</string>
     <string name="info_build_label">系统版本</string>
     <string name="info_kernel_label">内核</string>
+    <string name="info_profile_label">偏移配置</string>
+    <string name="profile_badge_verified">已验证</string>
+    <string name="profile_badge_unverified">未实机验证</string>
+    <string name="profile_badge_unmatched">未匹配</string>
+    <string name="profile_badge_conflict">配置冲突</string>
+    <string name="profile_badge_payload_missing">payload 缺失</string>
+    <string name="profile_desc_unverified">该配置尚未实机验证，请谨慎执行。</string>
+    <string name="profile_desc_unverified_with_notes">该配置尚未实机验证，请谨慎执行。备注：%1$s</string>
+    <string name="profile_desc_unmatched">当前设备未匹配到可用的偏移配置，已禁止执行 exploit。</string>
+    <string name="profile_desc_conflict">多个偏移配置同时匹配且评分相同，已禁止执行 exploit。</string>
+    <string name="profile_desc_conflict_hint">请检查 assets/profiles 下各配置的 match 条件，确保同一设备仅命中一个配置。</string>
     <string name="info_root_verify_label">Root 校验</string>
     <string name="info_last_result_label">最近结果</string>
     <string name="value_not_available">—</string>

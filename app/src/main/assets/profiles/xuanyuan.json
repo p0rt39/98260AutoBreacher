@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "id": "xuanyuan",
+  "name": "Xiaomi 15 Ultra (xuanyuan / haotian / miro)",
+  "status": "verified",
+  "notes": "Upstream xuanyuan profile. Validated on xuanyuan (uid=0 and BakaSU late-load). The same factory image is also used by Xiaomi 15 Pro (haotian) and Redmi K80 Pro (miro).",
+  "payload": "libtimer.so",
+  "match": {
+    "kernels": [
+      "6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k"
+    ],
+    "devices": [
+      "xuanyuan",
+      "haotian",
+      "miro"
+    ]
+  },
+  "offsets": {
+    "device_name": "xuanyuan",
+    "kernel": "6.6.118-android15-8-gf72a02f47f4b-abogki551678766-4k",
+    "static_timer_site": "0xffffffc080195d9c",
+    "timer_site_low21": "0x195d9c",
+    "copy_process_low21": "0xab93c",
+    "task_alloc_bytes": "0x14c0",
+    "timer_alloc": "0x108",
+    "timer_slab_objs": "0x1f",
+    "timer_node_off": "0x78",
+    "fake_cred_off": "0x18",
+    "cred_req": "0xb8",
+    "cred_alloc": "0xc0",
+    "selinux_state_static": "0xffffffc08237a350",
+    "panic_on_warn_static": "0xffffffc08212ae0c",
+    "off_task_cred": "0x820",
+    "cred_uid_off": "0x8",
+    "fullcap": "0x1ffffffffff",
+    "root_user_static": "0xffffffc08214f220",
+    "init_user_ns_static": "0xffffffc08214ef90",
+    "init_ucounts_static": "0xffffffc082150cf0",
+    "init_groups_static": "0xffffffc082150780",
+    "selinux_blob_off": "0x0",
+    "selinux_sid_kernel": "0x1",
+    "ksu_kmi": "android15-6.6",
+    "ksu_package": "com.resukisu.resukisu"
+  }
+}
