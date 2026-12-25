@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,6 +19,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
@@ -42,8 +44,12 @@ import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 import rikka.shizuku.Shizuku;
 
@@ -57,8 +63,12 @@ public final class MainActivity extends AppCompatActivity {
     private static boolean sessionHeaderLogged;
     private String lastStatusLog;
 
-    private static final String STATE_LOG_PAGE = "log_page";
+    private static final String STATE_PAGE = "current_page";
     private static final String STATE_LOG_SHOW_ALL = "log_show_all";
+
+    private static final int PAGE_MAIN = 0;
+    private static final int PAGE_PROFILE = 1;
+    private static final int PAGE_LOG = 2;
 
     private static final int BUSY_NONE = 0;
     private static final int BUSY_PREFLIGHT = 1;
@@ -70,6 +80,8 @@ public final class MainActivity extends AppCompatActivity {
     private MenuItem refreshItem;
     private NestedScrollView mainScroll;
     private View logPage;
+    private View profilePage;
+    private NestedScrollView profileScroll;
     private BottomNavigationView bottomNav;
     private MaterialCardView rootIconBadge;
     private ImageView rootIcon;
@@ -106,10 +118,16 @@ public final class MainActivity extends AppCompatActivity {
     private TextView buildValue;
     private View kernelRow;
     private TextView kernelValue;
-    private View profileRow;
     private Chip profileBadge;
     private TextView profileValue;
     private TextView profileDetail;
+    private LinearLayout profileDetailRows;
+    private TextView profileConfigErrors;
+    private TextView profileOffsetsSection;
+    private View profileOffsetsCard;
+    private LinearLayout profileOffsetsContainer;
+    private LinearLayout profileListContainer;
+    private ImageButton copyProfileBtn;
     private DeviceProfiles.Selection profileSelection;
     private String fullBuildText = "";
     private String fullKernelText = "";
@@ -152,7 +170,7 @@ public final class MainActivity extends AppCompatActivity {
     private boolean statusRefreshPending;
     private RootCheck rootCheck;
     private int statusSeq;
-    private boolean logPageShown;
+    private int currentPage = PAGE_MAIN;
     private boolean logShowAll;
 
     private final Runnable runningPoll = new Runnable() {
@@ -171,12 +189,12 @@ public final class MainActivity extends AppCompatActivity {
         boolean stickBottom = logRecycler != null && !logRecycler.canScrollVertically(1);
         boolean added = logAdapter.appendLine(line);
         updateLogEmptyState();
-        if (added && stickBottom && logPageShown) {
+        if (added && stickBottom && currentPage == PAGE_LOG) {
             scrollLogToBottom();
         }
     });
 
-    private final OnBackPressedCallback logBackCallback = new OnBackPressedCallback(false) {
+    private final OnBackPressedCallback pageBackCallback = new OnBackPressedCallback(false) {
         @Override
         public void handleOnBackPressed() {
             bottomNav.setSelectedItemId(R.id.nav_main);
@@ -226,15 +244,19 @@ public final class MainActivity extends AppCompatActivity {
         AppLog.init(this);
         setContentView(R.layout.activity_main);
         bindViews();
-        getOnBackPressedDispatcher().addCallback(this, logBackCallback);
-        logPageShown = savedInstanceState != null
-                && savedInstanceState.getBoolean(STATE_LOG_PAGE, false);
+        getOnBackPressedDispatcher().addCallback(this, pageBackCallback);
+        int restoredPage = savedInstanceState != null
+                ? savedInstanceState.getInt(STATE_PAGE, PAGE_MAIN) : PAGE_MAIN;
+        if (restoredPage == PAGE_MAIN && savedInstanceState != null
+                && savedInstanceState.getBoolean("log_page", false)) {
+            restoredPage = PAGE_LOG;
+        }
         logShowAll = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_LOG_SHOW_ALL, false);
         logAdapter.setShowRawPayload(logShowAll);
         logFilterGroup.check(logShowAll ? R.id.chipLogAll : R.id.chipLogSummary);
-        showPage(logPageShown);
-        bottomNav.setSelectedItemId(logPageShown ? R.id.nav_log : R.id.nav_main);
+        showPage(restoredPage);
+        bottomNav.setSelectedItemId(pageNavId(restoredPage));
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -260,7 +282,7 @@ public final class MainActivity extends AppCompatActivity {
         String info = ExploitRunner.deviceInfo();
         populateDeviceInfo(info);
         profileSelection = DeviceProfiles.select(this);
-        renderProfileInfo();
+        renderProfilePage();
 
         if (!sessionHeaderLogged) {
             sessionHeaderLogged = true;
@@ -289,7 +311,7 @@ public final class MainActivity extends AppCompatActivity {
         String snapshot = AppLog.attach(this, appLogListener);
         logAdapter.replaceAll(snapshot);
         updateLogEmptyState();
-        if (logPageShown) {
+        if (currentPage == PAGE_LOG) {
             scrollLogToBottom();
         }
     }
@@ -320,6 +342,8 @@ public final class MainActivity extends AppCompatActivity {
         toolbar = findViewById(R.id.toolbar);
         mainScroll = findViewById(R.id.scroll);
         logPage = findViewById(R.id.logPage);
+        profilePage = findViewById(R.id.profilePage);
+        profileScroll = findViewById(R.id.profileScroll);
         bottomNav = findViewById(R.id.bottomNav);
         rootIconBadge = findViewById(R.id.rootIconBadge);
         rootIcon = findViewById(R.id.rootIcon);
@@ -352,10 +376,16 @@ public final class MainActivity extends AppCompatActivity {
         buildValue = findViewById(R.id.buildValue);
         kernelRow = findViewById(R.id.kernelRow);
         kernelValue = findViewById(R.id.kernelValue);
-        profileRow = findViewById(R.id.profileRow);
         profileBadge = findViewById(R.id.profileBadge);
         profileValue = findViewById(R.id.profileValue);
         profileDetail = findViewById(R.id.profileDetail);
+        profileDetailRows = findViewById(R.id.profileDetailRows);
+        profileConfigErrors = findViewById(R.id.profileConfigErrors);
+        profileOffsetsSection = findViewById(R.id.profileOffsetsSection);
+        profileOffsetsCard = findViewById(R.id.profileOffsetsCard);
+        profileOffsetsContainer = findViewById(R.id.profileOffsetsContainer);
+        profileListContainer = findViewById(R.id.profileListContainer);
+        copyProfileBtn = findViewById(R.id.copyProfileBtn);
         rootVerifyBlock = findViewById(R.id.rootVerifyBlock);
         rootUidRow = findViewById(R.id.rootUidRow);
         rootSelinuxRow = findViewById(R.id.rootSelinuxRow);
@@ -401,7 +431,7 @@ public final class MainActivity extends AppCompatActivity {
             logShowAll = showAll;
             logAdapter.setShowRawPayload(showAll);
             updateLogEmptyState();
-            if (logPageShown) {
+            if (currentPage == PAGE_LOG) {
                 scrollLogToBottom();
             }
         });
@@ -422,11 +452,15 @@ public final class MainActivity extends AppCompatActivity {
         bottomNav.setOnItemSelectedListener(item -> {
             int id = item.getItemId();
             if (id == R.id.nav_main) {
-                showPage(false);
+                showPage(PAGE_MAIN);
+                return true;
+            }
+            if (id == R.id.nav_profile) {
+                showPage(PAGE_PROFILE);
                 return true;
             }
             if (id == R.id.nav_log) {
-                showPage(true);
+                showPage(PAGE_LOG);
                 return true;
             }
             return false;
@@ -465,15 +499,7 @@ public final class MainActivity extends AppCompatActivity {
             }
         });
         lastResultRow.setOnClickListener(v -> bottomNav.setSelectedItemId(R.id.nav_log));
-        profileRow.setOnClickListener(v -> {
-            if (profileSelection == null) {
-                return;
-            }
-            copyTextToClipboard(getString(R.string.info_profile_label),
-                    profileSelection.summary());
-            showSnackbar(getString(R.string.info_value_copied,
-                    getString(R.string.info_profile_label)));
-        });
+        copyProfileBtn.setOnClickListener(v -> copyProfileSummary());
 
         autoSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (suppressAuto) {
@@ -505,13 +531,32 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void showPage(boolean showLog) {
-        logPageShown = showLog;
+    private static int pageNavId(int page) {
+        if (page == PAGE_LOG) {
+            return R.id.nav_log;
+        }
+        if (page == PAGE_PROFILE) {
+            return R.id.nav_profile;
+        }
+        return R.id.nav_main;
+    }
+
+    private void showPage(int page) {
+        currentPage = page;
+        boolean showMain = page == PAGE_MAIN;
+        boolean showProfile = page == PAGE_PROFILE;
+        boolean showLog = page == PAGE_LOG;
+        mainScroll.setVisibility(showMain ? View.VISIBLE : View.GONE);
+        profilePage.setVisibility(showProfile ? View.VISIBLE : View.GONE);
         logPage.setVisibility(showLog ? View.VISIBLE : View.GONE);
-        mainScroll.setVisibility(showLog ? View.GONE : View.VISIBLE);
-        logBackCallback.setEnabled(showLog);
+        pageBackCallback.setEnabled(!showMain);
         if (showLog) {
             scrollLogToBottom();
+        } else if (showProfile) {
+            renderProfilePage();
+            if (profileScroll != null) {
+                profileScroll.scrollTo(0, 0);
+            }
         }
     }
 
@@ -555,7 +600,69 @@ public final class MainActivity extends AppCompatActivity {
                 ? getString(R.string.value_not_available) : fullKernelText);
     }
 
-    private void renderProfileInfo() {
+    private void copyProfileSummary() {
+        if (profileSelection == null) {
+            return;
+        }
+        copyTextToClipboard(getString(R.string.info_profile_label),
+                profileSelection.summary());
+        showSnackbar(getString(R.string.info_value_copied,
+                getString(R.string.info_profile_label)));
+    }
+
+    private void addKvRow(String label, String value, boolean mono) {
+        if (profileDetailRows == null) {
+            return;
+        }
+        View row = getLayoutInflater().inflate(R.layout.item_profile_kv,
+                profileDetailRows, false);
+        TextView labelView = row.findViewById(R.id.kvLabel);
+        TextView valueView = row.findViewById(R.id.kvValue);
+        labelView.setText(label);
+        valueView.setText(value);
+        if (mono) {
+            valueView.setTypeface(Typeface.MONOSPACE);
+            valueView.setTextSize(12f);
+        }
+        profileDetailRows.addView(row);
+    }
+
+    private static void appendRuleSet(StringBuilder sb, String label,
+                                      Collection<String> values) {
+        if (values == null || values.isEmpty()) {
+            return;
+        }
+        if (sb.length() > 0) {
+            sb.append("；");
+        }
+        sb.append(label).append("=").append(String.join(",", values));
+    }
+
+    private static void appendRulePattern(StringBuilder sb, String label, Pattern pattern) {
+        if (pattern == null) {
+            return;
+        }
+        if (sb.length() > 0) {
+            sb.append("；");
+        }
+        sb.append(label).append("=").append(pattern.pattern());
+    }
+
+    private static String describeRule(DeviceProfiles.MatchRule rule) {
+        StringBuilder sb = new StringBuilder();
+        appendRuleSet(sb, "设备", rule.devices);
+        appendRuleSet(sb, "机型", rule.models);
+        appendRuleSet(sb, "内核", rule.kernels);
+        appendRulePattern(sb, "内核正则", rule.kernelRegex);
+        appendRuleSet(sb, "Android", rule.androidReleases);
+        appendRuleSet(sb, "构建号", rule.builds);
+        appendRulePattern(sb, "构建号正则", rule.buildRegex);
+        appendRuleSet(sb, "指纹", rule.fingerprints);
+        appendRulePattern(sb, "指纹正则", rule.fingerprintRegex);
+        return sb.length() == 0 ? "（无）" : sb.toString();
+    }
+
+    private void renderProfilePage() {
         if (profileValue == null || profileBadge == null || profileSelection == null) {
             return;
         }
@@ -570,13 +677,13 @@ public final class MainActivity extends AppCompatActivity {
                     ? R.string.profile_badge_verified : R.string.profile_badge_unverified);
             tone = verified ? TONE_POSITIVE : TONE_WARNING;
             value = sel.profile.name;
-            if (!verified) {
-                detail = sel.profile.notes.isEmpty()
-                        ? getString(R.string.profile_desc_unverified)
-                        : getString(R.string.profile_desc_unverified_with_notes,
-                                sel.profile.notes);
-            } else if (sel.reasons != null && !sel.reasons.isEmpty()) {
-                detail = String.join(" · ", sel.reasons);
+            if (verified) {
+                if (sel.reasons != null && !sel.reasons.isEmpty()) {
+                    detail = getString(R.string.profile_desc_matched,
+                            String.join(" · ", sel.reasons));
+                }
+            } else {
+                detail = getString(R.string.profile_desc_unverified);
             }
         } else if (sel.profile != null) {
             badge = getString(R.string.profile_badge_payload_missing);
@@ -603,6 +710,109 @@ public final class MainActivity extends AppCompatActivity {
         } else {
             profileDetail.setText(detail);
             profileDetail.setVisibility(View.VISIBLE);
+        }
+
+        profileDetailRows.removeAllViews();
+        if (sel.profile != null) {
+            DeviceProfiles.Profile p = sel.profile;
+            addKvRow(getString(R.string.profile_label_id), p.id, true);
+            addKvRow(getString(R.string.profile_label_payload), p.payload, true);
+            addKvRow(getString(R.string.profile_label_status),
+                    getString(p.isVerified()
+                            ? R.string.profile_badge_verified
+                            : R.string.profile_badge_unverified), false);
+            if (sel.match != null && sel.match.matched) {
+                addKvRow(getString(R.string.profile_label_match),
+                        describeRule(p.match), false);
+                addKvRow(getString(R.string.profile_label_score),
+                        String.valueOf(sel.score), true);
+            }
+            if (!p.notes.isEmpty()) {
+                addKvRow(getString(R.string.profile_label_notes), p.notes, false);
+            }
+        }
+        if (sel.configErrors != null && !sel.configErrors.isEmpty()) {
+            profileConfigErrors.setVisibility(View.VISIBLE);
+            profileConfigErrors.setText(getString(R.string.profile_config_errors,
+                    String.join("\n", sel.configErrors)));
+        } else {
+            profileConfigErrors.setVisibility(View.GONE);
+        }
+
+        DeviceProfiles.Profile selected = sel.profile;
+        if (selected == null) {
+            profileOffsetsSection.setVisibility(View.GONE);
+            profileOffsetsCard.setVisibility(View.GONE);
+        } else {
+            profileOffsetsSection.setVisibility(View.VISIBLE);
+            profileOffsetsCard.setVisibility(View.VISIBLE);
+            profileOffsetsContainer.removeAllViews();
+            if (selected.offsets.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText(R.string.profile_offsets_empty);
+                empty.setTextColor(themeColor(
+                        com.google.android.material.R.attr.colorOnSurfaceVariant));
+                profileOffsetsContainer.addView(empty);
+            } else {
+                for (Map.Entry<String, String> entry : selected.offsets.entrySet()) {
+                    View row = getLayoutInflater().inflate(R.layout.item_profile_offset,
+                            profileOffsetsContainer, false);
+                    ((TextView) row.findViewById(R.id.offsetKey)).setText(entry.getKey());
+                    ((TextView) row.findViewById(R.id.offsetValue)).setText(entry.getValue());
+                    profileOffsetsContainer.addView(row);
+                }
+            }
+        }
+
+        profileListContainer.removeAllViews();
+        List<DeviceProfiles.Profile> all = DeviceProfiles.profiles(this);
+        if (all.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.profile_empty);
+            empty.setTextColor(themeColor(
+                    com.google.android.material.R.attr.colorOnSurfaceVariant));
+            int pad = dp(16);
+            empty.setPadding(pad, pad, pad, pad);
+            profileListContainer.addView(empty);
+        } else {
+            for (int i = 0; i < all.size(); i++) {
+                DeviceProfiles.Profile p = all.get(i);
+                View item = getLayoutInflater().inflate(R.layout.item_profile_entry,
+                        profileListContainer, false);
+                TextView name = item.findViewById(R.id.profileItemName);
+                Chip itemBadge = item.findViewById(R.id.profileItemBadge);
+                TextView summary = item.findViewById(R.id.profileItemSummary);
+                View divider = item.findViewById(R.id.profileItemDivider);
+                View body = item.findViewById(R.id.profileItemBody);
+                name.setText(p.name);
+                setBadge(itemBadge, getString(p.isVerified()
+                                ? R.string.profile_badge_verified
+                                : R.string.profile_badge_unverified),
+                        p.isVerified() ? TONE_POSITIVE : TONE_WARNING);
+                DeviceProfiles.MatchResult mr = p.evaluate(sel.device);
+                StringBuilder sb = new StringBuilder();
+                sb.append("ID: ").append(p.id).append(" · Payload: ").append(p.payload);
+                sb.append("\n条件: ").append(describeRule(p.match));
+                sb.append("\n当前设备: ");
+                if (mr.matched) {
+                    sb.append("匹配");
+                    if (sel.profile != null && sel.profile.id.equals(p.id)) {
+                        sb.append("（当前选用）");
+                    }
+                    sb.append(" · 评分 ").append(mr.score);
+                } else {
+                    sb.append("不匹配（").append(mr.missReason).append("）");
+                }
+                summary.setText(sb.toString());
+                final String copied = sb.toString();
+                body.setOnClickListener(v -> {
+                    copyTextToClipboard(p.name, copied);
+                    showSnackbar(getString(R.string.info_value_copied,
+                            getString(R.string.info_profile_label)));
+                });
+                divider.setVisibility(i == all.size() - 1 ? View.GONE : View.VISIBLE);
+                profileListContainer.addView(item);
+            }
         }
     }
 
@@ -1601,7 +1811,7 @@ public final class MainActivity extends AppCompatActivity {
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
-        outState.putBoolean(STATE_LOG_PAGE, logPageShown);
+        outState.putInt(STATE_PAGE, currentPage);
         outState.putBoolean(STATE_LOG_SHOW_ALL, logShowAll);
     }
 
